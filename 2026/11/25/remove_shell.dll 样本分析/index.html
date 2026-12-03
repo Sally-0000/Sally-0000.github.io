@@ -1,0 +1,1024 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/images/head.png">
+  <link rel="icon" href="/images/head.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="John Doe">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="remove_shell.dll 是一个 32 位 Windows DLL 形态的加载器。样本的 DllMain 不包含主要逻辑，实际入口是导出函数 MVELLJHNDSVBJLD，由该函数启动请求构造、C2 通信、载荷下载与执行流程。 本文仅基于 IDA 数据库进行静态分析，未执行样本，也未连接样本配置中的 C2。报告重点说明当前材料能够确认的行为，并对“Hancitor 特征”“MASSLoa">
+<meta property="og:type" content="article">
+<meta property="og:title" content="具有 Hancitor 特征壳的 remove_shell.dll 样本分析">
+<meta property="og:url" content="http://example.com/2026/11/25/remove_shell.dll%20%E6%A0%B7%E6%9C%AC%E5%88%86%E6%9E%90/index.html">
+<meta property="og:site_name" content="Sally的blog">
+<meta property="og:description" content="remove_shell.dll 是一个 32 位 Windows DLL 形态的加载器。样本的 DllMain 不包含主要逻辑，实际入口是导出函数 MVELLJHNDSVBJLD，由该函数启动请求构造、C2 通信、载荷下载与执行流程。 本文仅基于 IDA 数据库进行静态分析，未执行样本，也未连接样本配置中的 C2。报告重点说明当前材料能够确认的行为，并对“Hancitor 特征”“MASSLoa">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-25T13:38:06.000Z">
+<meta property="article:modified_time" content="2026-12-03T14:29:18.316Z">
+<meta property="article:author" content="John Doe">
+<meta property="article:tag" content="Hancitor">
+<meta property="article:tag" content="DLL Loader">
+<meta property="article:tag" content="静态分析">
+<meta property="article:tag" content="IOC">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>具有 Hancitor 特征壳的 remove_shell.dll 样本分析 - Sally的blog</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"example.com","root":"/","version":"1.9.8","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 7.3.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>Sally&#39;s Blog</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/links/" target="_self">
+                <i class="iconfont icon-link-fill"></i>
+                <span>友链</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="具有 Hancitor 特征壳的 remove_shell.dll 样本分析"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-11-25 21:38" pubdate>
+          2026年11月25日 晚上
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          3k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          25 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">具有 Hancitor 特征壳的 remove_shell.dll 样本分析</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <p><code>remove_shell.dll</code> 是一个 32 位 Windows DLL 形态的加载器。样本的 <code>DllMain</code> 不包含主要逻辑，实际入口是导出函数 <code>MVELLJHNDSVBJLD</code>，由该函数启动请求构造、C2 通信、载荷下载与执行流程。</p>
+<p>本文仅基于 IDA 数据库进行静态分析，未执行样本，也未连接样本配置中的 C2。报告重点说明当前材料能够确认的行为，并对“Hancitor 特征”“MASSLoader”等外部线索与家族归属作区分。</p>
+<h2 id="1-结论"><a href="#1-结论" class="headerlink" title="1. 结论"></a>1. 结论</h2><p><code>remove_shell.dll</code> 是一个 32 位 Windows DLL 形态的恶意加载器&#x2F;远程执行组件。内部字符串使用了 <code>MASSLoader.dll</code> 名称。样本来源信息显示，该 DLL 从一层具有 Hancitor 特征的外壳中脱出。主要功能为：</p>
+<ul>
+<li>读取加密配置，轮询多个 HTTP C2；</li>
+<li>上报主机、用户、域、公网 IP 和操作系统信息；</li>
+<li>下载 PE 载荷；</li>
+<li>在本地进程中反射式加载 PE；</li>
+<li>将 PE 注入新建的 <code>svchost.exe</code>；</li>
+<li>将 DLL 写入临时目录，通过 <code>CreateProcessA</code> 或 <code>Rundll32.exe</code> 执行。</li>
+</ul>
+<p>文件名中的 <code>remove_shell</code> 不代表其真实用途。样本的 <code>DllMain</code> 不执行恶意逻辑，恶意主循环位于随机名称的导出函数 <code>MVELLJHNDSVBJLD</code> 中。</p>
+<p>当前分析材料只有这一份 DLL 的 IDA 数据库，没有原始 PE 文件，也没有发现或获得其他模块。因此，本报告只描述该 DLL 自身能够完成的功能，不推断存在所谓“二级组件”。</p>
+<p>“带有 Hancitor 特征的壳”是外层保护&#x2F;投放链线索，不等同于某个独立的二级功能模块，也不足以单独证明当前脱壳后的 DLL 属于 Hancitor 家族。<code>Hancitor</code>、<code>MASSLoader</code> 和当前网络协议之间的家族关系仍需更多样本或外部情报验证。</p>
+<p>本文仅使用 IDA 数据库和静态代码检查，没有执行样本，也没有连接样本配置中的 C2。</p>
+<h2 id="2-样本身份"><a href="#2-样本身份" class="headerlink" title="2. 样本身份"></a>2. 样本身份</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>原始文件名</td>
+<td><code>remove_shell.dll</code></td>
+</tr>
+<tr>
+<td>分析材料</td>
+<td><code>remove_shell.dll.i64</code></td>
+</tr>
+<tr>
+<td>格式</td>
+<td>PE32 DLL</td>
+</tr>
+<tr>
+<td>原始样本 MD5</td>
+<td><code>07be61e18354d8820a65a083be57abf8</code></td>
+</tr>
+<tr>
+<td>原始样本 SHA-256</td>
+<td><code>6a052275b19a23304074da611c4923d0c9bcb99eaff515002f951b796558c4a8</code></td>
+</tr>
+<tr>
+<td><code>.i64</code> SHA-256</td>
+<td><code>af54f4a682b0ea5acf43e389e2efb64ac352bfa057c70c6c0e614124193cbab6</code></td>
+</tr>
+<tr>
+<td>导出函数</td>
+<td><code>MVELLJHNDSVBJLD</code></td>
+</tr>
+<tr>
+<td>IDA 数据库版本</td>
+<td>IDA 9.0</td>
+</tr>
+<tr>
+<td>函数数量</td>
+<td>64</td>
+</tr>
+<tr>
+<td>导入函数数量</td>
+<td>64</td>
+</tr>
+</tbody></table>
+<h3 id="2-1-样本来源"><a href="#2-1-样本来源" class="headerlink" title="2.1 样本来源"></a>2.1 样本来源</h3><p>当前分析链为：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs text">带 Hancitor 特征的外层壳<br>        ↓ 脱壳<br>remove_shell.dll<br>        ↓ IDA 分析<br>remove_shell.dll.i64<br></code></pre></td></tr></table></figure>
+
+<p>这意味着当前 IDA 数据库描述的是脱壳后的 DLL，而不是外壳本身。未提供原始加壳文件、脱壳脚本或壳层哈希，因此无法从当前 <code>.i64</code> 独立复核“Hancitor 特征”的具体判定过程。</p>
+<p>对家族归因应区分以下概念：</p>
+<ul>
+<li><strong>壳具有 Hancitor 特征</strong>：可能是家族复用、关联样本、共用构建器或误报；</li>
+<li><strong>载荷内部出现 MASSLoader</strong>：说明当前 DLL 使用了该内部命名；</li>
+<li><strong>当前 C2 与命令协议</strong>：是该 DLL 自身的通信能力。</li>
+</ul>
+<p>三者不能直接互换。除非有哈希、PDB、代码相似度或可靠情报支持，否则建议将当前样本描述为“具有 Hancitor 特征壳保护的恶意 DLL 加载器”。</p>
+<p>IDA 的 PE 调试目录注释显示多个调试记录使用时间戳：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs text">Mon Oct 18 14:50:02 2021<br></code></pre></td></tr></table></figure>
+
+<p>该时间可作为构建线索，但由于原始 PE 文件未提供，不能仅凭调试目录时间戳确定编译时间。</p>
+<h2 id="3-IDA-注释与对应逻辑"><a href="#3-IDA-注释与对应逻辑" class="headerlink" title="3. IDA 注释与对应逻辑"></a>3. IDA 注释与对应逻辑</h2><p>数据库中共保留 5 条中文注释，其内容与关键函数的对应关系如下：</p>
+<blockquote>
+<p>派生RC4key<br>0x280011高16位是0x28（40位，也就是5字节）RC4密钥长度，低16位是0x11为不加盐的导出，所以RC4密钥只有前5位字节的SHA1哈希值</p>
+</blockquote>
+<p>对应 <code>decrypto</code>（<code>0x10002131</code>）：使用 CryptoAPI 对 8 字节种子做 SHA-1，然后派生 40 位 RC4 密钥。</p>
+<blockquote>
+<p>执行RC4解密<br>把pbdata用SHA1哈希后作为RC4密钥</p>
+</blockquote>
+<p>对应 <code>loadconfig</code>（<code>0x10001CB7</code>）及其调用的 <code>decrypto</code>：复制 <code>0x2000</code> 字节加密配置，使用上述 RC4 密钥解密。</p>
+<blockquote>
+<p>计算mac地址</p>
+</blockquote>
+<p>对应 <code>caculate_mac</code>（<code>0x10001652</code>）：遍历系统网卡，组合适配器地址，并与系统盘卷序列号混合后生成 64 位主机标识。</p>
+<blockquote>
+<p>构造主机身份字符</p>
+</blockquote>
+<p>对应 <code>construct_post</code>（<code>0x1000153C</code>）和 <code>Get_computer_name</code>（<code>0x10002406</code>）：收集计算机名、域、当前用户和外网 IP，构造 C2 请求。</p>
+<blockquote>
+<p>获取公网ip</p>
+</blockquote>
+<p>对应 <code>Get_IP</code>（<code>0x10001C45</code>）：访问 <code>http://api.ipify.org</code> 获取外网 IP。</p>
+<p>其余地址注释主要是 IDA 自动生成的 API 参数名，例如 <code>lpBuffer</code>、<code>hProcess</code>、<code>dwSize</code>，不是分析结论。</p>
+<h2 id="4-执行流程"><a href="#4-执行流程" class="headerlink" title="4. 执行流程"></a>4. 执行流程</h2><h3 id="4-1-DLL-入口"><a href="#4-1-DLL-入口" class="headerlink" title="4.1 DLL 入口"></a>4.1 DLL 入口</h3><table>
+<thead>
+<tr>
+<th>地址</th>
+<th>名称</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0x100014D9</code></td>
+<td><code>DllEntryPoint</code></td>
+<td>只返回 <code>TRUE</code>，没有加载或执行逻辑</td>
+</tr>
+<tr>
+<td><code>0x100014DF</code></td>
+<td><code>entry</code></td>
+<td>导出函数，首次调用时启动 <code>DISPATCHER</code></td>
+</tr>
+<tr>
+<td><code>0x100013F6</code></td>
+<td><code>DISPATCHER</code></td>
+<td>主循环，构造请求、接收命令、分派载荷</td>
+</tr>
+</tbody></table>
+<p><code>entry</code> 只有在全局运行标志为零时进入 <code>DISPATCHER</code>，随后将运行标志设置为 <code>1</code>，避免重复启动。</p>
+<h3 id="4-2-主循环"><a href="#4-2-主循环" class="headerlink" title="4.2 主循环"></a>4.2 主循环</h3><p><code>DISPATCHER</code> 的行为如下：</p>
+<ol>
+<li>分配约 1 MB 的请求和响应缓冲区；</li>
+<li>分配 4 KB 的命令缓冲区；</li>
+<li>调用 <code>construct_post</code> 上报主机信息并向 C2 请求任务；</li>
+<li>解码响应；</li>
+<li>提取 <code>&#123;...&#125;</code> 中的命令；</li>
+<li>调用 <code>EXEC</code> 执行命令；</li>
+<li>每次轮询结束后休眠约 120 秒。</li>
+</ol>
+<p>主循环通过 <code>0x78</code> 次 <code>Sleep(1000)</code> 实现约 120 秒间隔。</p>
+<h3 id="4-3-主机信息请求"><a href="#4-3-主机信息请求" class="headerlink" title="4.3 主机信息请求"></a>4.3 主机信息请求</h3><p><code>construct_post</code> 使用旧版 IE User-Agent：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs text">Mozilla/5.0 (Windows NT 6.1; Win64; x64; Trident/7.0; rv:11.0) like Gecko<br></code></pre></td></tr></table></figure>
+
+<p>请求使用 <code>POST</code> 和以下 Content-Type：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs text">Content-Type: application/x-www-form-urlencoded<br></code></pre></td></tr></table></figure>
+
+<p>请求内容的结构为：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs text">GUID=%I64u<br>&amp;BUILD=%s<br>&amp;INFO=%s<br>&amp;EXT=%s<br>&amp;IP=%s<br>&amp;TYPE=1<br>&amp;WIN=%d.%d(x32|x64)<br></code></pre></td></tr></table></figure>
+
+<p>字段含义：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>GUID</code></td>
+<td>网卡信息与系统盘卷序列号计算出的主机标识</td>
+</tr>
+<tr>
+<td><code>BUILD</code></td>
+<td>配置中的分组标识 <code>1910_nsw</code></td>
+</tr>
+<tr>
+<td><code>INFO</code></td>
+<td>计算机名及从 <code>explorer.exe</code> 令牌取得的用户&#x2F;域信息</td>
+</tr>
+<tr>
+<td><code>EXT</code></td>
+<td>通过域信任枚举得到的域信息</td>
+</tr>
+<tr>
+<td><code>IP</code></td>
+<td>从 <code>api.ipify.org</code> 获取的公网 IP</td>
+</tr>
+<tr>
+<td><code>TYPE</code></td>
+<td>固定为 <code>1</code></td>
+</tr>
+<tr>
+<td><code>WIN</code></td>
+<td>Windows 主次版本号，并区分 x86&#x2F;x64</td>
+</tr>
+</tbody></table>
+<h2 id="5-加密配置"><a href="#5-加密配置" class="headerlink" title="5. 加密配置"></a>5. 加密配置</h2><h3 id="5-1-配置位置"><a href="#5-1-配置位置" class="headerlink" title="5.1 配置位置"></a>5.1 配置位置</h3><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>密钥种子地址</td>
+<td><code>0x10004010</code></td>
+</tr>
+<tr>
+<td>密钥种子</td>
+<td><code>C5 8B 00 15 7F 8E 92 88</code></td>
+</tr>
+<tr>
+<td>加密配置地址</td>
+<td><code>0x10004018</code></td>
+</tr>
+<tr>
+<td>加密配置长度</td>
+<td><code>0x2000</code></td>
+</tr>
+<tr>
+<td>密钥派生</td>
+<td>SHA-1</td>
+</tr>
+<tr>
+<td>加密算法</td>
+<td>RC4，40 位密钥</td>
+</tr>
+<tr>
+<td>SHA-1 结果</td>
+<td><code>11F668918F469D61362F3AACC9F93117D2A1096B</code></td>
+</tr>
+<tr>
+<td>实际 RC4 密钥</td>
+<td><code>11 F6 68 91 8F</code></td>
+</tr>
+</tbody></table>
+<p>解密后的配置只有前 111 字节非零。</p>
+<h3 id="5-2-解密内容"><a href="#5-2-解密内容" class="headerlink" title="5.2 解密内容"></a>5.2 解密内容</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs text">偏移 0x00: 1910_nsw<br>偏移 0x10: http://newnucapi.com/8/forum.php|<br>             http://gintlyba.ru/8/forum.php|<br>             http://stralonz.ru/8/forum.php|<br></code></pre></td></tr></table></figure>
+
+<p>C2 地址以 <code>|</code> 分隔。程序会依次尝试，直到收到有效响应。</p>
+<h2 id="6-C2-通信协议"><a href="#6-C2-通信协议" class="headerlink" title="6. C2 通信协议"></a>6. C2 通信协议</h2><h3 id="6-1-请求"><a href="#6-1-请求" class="headerlink" title="6.1 请求"></a>6.1 请求</h3><p>请求内容以明文 HTTP 表单发送。配置中的三个 C2 均使用 <code>http://</code>，未使用 HTTPS。</p>
+<h3 id="6-2-响应"><a href="#6-2-响应" class="headerlink" title="6.2 响应"></a>6.2 响应</h3><p>字节流静态分析显示，C2 响应大致采用以下结构：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><code class="hljs text">4 字节响应标记<br>Base64 编码数据<br></code></pre></td></tr></table></figure>
+
+<p>处理步骤：</p>
+<ol>
+<li>检查响应体前 4 个字节的大写字母特征；</li>
+<li>从偏移 <code>+4</code> 开始进行 Base64 解码；</li>
+<li>对解码结果逐字节 XOR <code>0x7A</code>；</li>
+<li>查找并提取 <code>&#123;...&#125;</code> 之间的命令文本。</li>
+</ol>
+<p>前四字节的校验条件为：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><code class="hljs text">response[1] + response[2] == 0x9B<br>response[0] + response[3] == 0x9B<br></code></pre></td></tr></table></figure>
+
+<h3 id="6-3-支持的命令"><a href="#6-3-支持的命令" class="headerlink" title="6.3 支持的命令"></a>6.3 支持的命令</h3><p>命令格式为：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs text">&lt;命令字母&gt;:&lt;URL&gt;<br></code></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>命令</th>
+<th>处理函数</th>
+<th>行为</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>b:</code></td>
+<td><code>GET_WHITE_PROCESS</code></td>
+<td>下载 PE，创建 <code>svchost.exe</code> 并执行远程注入</td>
+</tr>
+<tr>
+<td><code>e:</code></td>
+<td><code>EXECUTION_FUNCTION</code></td>
+<td>下载 PE，在当前进程反射式加载并调用入口点</td>
+</tr>
+<tr>
+<td><code>l:</code></td>
+<td><code>WHITE_RUN_1</code></td>
+<td>下载内容并通过 <code>WHITE_RUN</code> 的 <code>svchost.exe</code> 路径执行</td>
+</tr>
+<tr>
+<td><code>r:</code></td>
+<td><code>RUN_DLL_1</code></td>
+<td>将下载内容写入临时文件并通过 <code>CreateProcessA</code>&#x2F;<code>Rundll32.exe</code> 执行</td>
+</tr>
+<tr>
+<td><code>n:</code></td>
+<td><code>EXEC</code> 空操作分支</td>
+<td>确认或保持连接，不执行载荷</td>
+</tr>
+</tbody></table>
+<p>命令中的 URL 还可以使用 <code>|</code> 提供多个备用下载地址。</p>
+<h2 id="7-PE-载荷处理"><a href="#7-PE-载荷处理" class="headerlink" title="7. PE 载荷处理"></a>7. PE 载荷处理</h2><h3 id="7-1-下载与校验"><a href="#7-1-下载与校验" class="headerlink" title="7.1 下载与校验"></a>7.1 下载与校验</h3><p><code>GET_RUN_FUNCTION</code>（<code>0x10001A3F</code>）负责下载和处理载荷：</p>
+<ul>
+<li>下载结果需大于等于 <code>0x200</code> 字节后才可能进入特殊处理；</li>
+<li>需要执行 PE 的路径会检查文件头是否为 <code>MZ</code>；</li>
+<li>支持从 <code>|</code> 分隔的备用 URL 中逐个尝试。</li>
+</ul>
+<h3 id="7-2-自定义压缩格式"><a href="#7-2-自定义压缩格式" class="headerlink" title="7.2 自定义压缩格式"></a>7.2 自定义压缩格式</h3><p>若下载内容前四字节为：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs text">80 A8 15 54<br></code></pre></td></tr></table></figure>
+
+<p>则进入自定义解压流程：</p>
+<ol>
+<li>将前 8 字节作为 XOR 密钥；</li>
+<li>从偏移 <code>+8</code> 开始，以 8 字节循环 XOR；</li>
+<li>调用 <code>RtlDecompressBuffer</code>，压缩格式参数为 <code>2</code>，即 <code>COMPRESSION_FORMAT_XPRESS</code>；</li>
+<li>将解压结果作为后续 PE 载荷。</li>
+</ol>
+<h2 id="8-载荷执行方式"><a href="#8-载荷执行方式" class="headerlink" title="8. 载荷执行方式"></a>8. 载荷执行方式</h2><h3 id="8-1-本地反射式加载"><a href="#8-1-本地反射式加载" class="headerlink" title="8.1 本地反射式加载"></a>8.1 本地反射式加载</h3><p><code>run_function</code>（<code>0x10002832</code>）会：</p>
+<ol>
+<li>按 PE 节表分配内存；</li>
+<li>复制 PE 头与各节；</li>
+<li>处理重定位；</li>
+<li>解析并加载导入表；</li>
+<li>调用 PE 入口点，或通过新线程执行。</li>
+</ol>
+<p>对应 C2 命令为 <code>e:</code>。</p>
+<h3 id="8-2-注入新建的-svchost-exe"><a href="#8-2-注入新建的-svchost-exe" class="headerlink" title="8.2 注入新建的 svchost.exe"></a>8.2 注入新建的 svchost.exe</h3><p><code>get_white_pid</code>（<code>0x100020AA</code>）会读取 <code>SystemRoot</code> 并启动：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs text">%SystemRoot%\System32\svchost.exe<br></code></pre></td></tr></table></figure>
+
+<p><code>GET_PROCESS</code>（<code>0x10002017</code>）随后：</p>
+<ol>
+<li>检查下载内容是否为 PE；</li>
+<li>创建挂起的 <code>svchost.exe</code>；</li>
+<li>在远程进程分配内存；</li>
+<li>复制 PE 并处理重定位与导入；</li>
+<li>修改远程线程上下文，使其从载荷入口执行。</li>
+</ol>
+<p><code>b:</code> 和 <code>l:</code> 命令都能进入相关执行路径。</p>
+<h3 id="8-3-临时-DLL-执行"><a href="#8-3-临时-DLL-执行" class="headerlink" title="8.3 临时 DLL 执行"></a>8.3 临时 DLL 执行</h3><p><code>RUN_DLL</code>（<code>0x10002A62</code>）使用 <code>GetTempPathA</code> 和 <code>GetTempFileNameA</code> 创建临时文件，并把下载内容写入其中。</p>
+<ul>
+<li>若 PE 头包含 DLL 标志，则构造：</li>
+</ul>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs text">Rundll32.exe &lt;临时文件&gt;, start<br></code></pre></td></tr></table></figure>
+
+<ul>
+<li>若内容不是 DLL，则直接对临时文件调用 <code>CreateProcessA</code>。</li>
+</ul>
+<p>样本没有导入 <code>DeleteFileA/W</code>，因此该临时载荷不会由本模块主动删除。</p>
+<h2 id="9-持久化与反分析"><a href="#9-持久化与反分析" class="headerlink" title="9. 持久化与反分析"></a>9. 持久化与反分析</h2><p>本次静态分析没有发现以下行为：</p>
+<ul>
+<li>注册表 Run&#x2F;RunOnce 写入；</li>
+<li>服务创建；</li>
+<li>计划任务创建；</li>
+<li>启动目录文件释放；</li>
+<li><code>IsDebuggerPresent</code> 等显式反调试 API；</li>
+<li>直接删除安全软件或删除文件的 API。</li>
+</ul>
+<p>因此，当前可以确定的是：该 DLL <strong>自身没有实现持久化</strong>。这并不代表存在另一个恶意模块，也不能自动推导出样本属于“二级组件”。</p>
+<p>该 DLL 仍可作为一个独立投放的恶意文件使用。由于 <code>DllMain</code> 不执行恶意逻辑，必须由外部行为调用其导出函数 <code>MVELLJHNDSVBJLD</code> 才能启动主循环；具体由什么程序、脚本、用户操作或攻击链触发，目前材料不足以判断。</p>
+<h2 id="10-IOC"><a href="#10-IOC" class="headerlink" title="10. IOC"></a>10. IOC</h2><h3 id="10-1-文件"><a href="#10-1-文件" class="headerlink" title="10.1 文件"></a>10.1 文件</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs text">MD5:<br>07be61e18354d8820a65a083be57abf8<br><br>SHA-256:<br>6a052275b19a23304074da611c4923d0c9bcb99eaff515002f951b796558c4a8<br></code></pre></td></tr></table></figure>
+
+<h3 id="10-2-网络"><a href="#10-2-网络" class="headerlink" title="10.2 网络"></a>10.2 网络</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs text">newnucapi.com<br>gintlyba.ru<br>stralonz.ru<br><br>http://newnucapi.com/8/forum.php<br>http://gintlyba.ru/8/forum.php<br>http://stralonz.ru/8/forum.php<br></code></pre></td></tr></table></figure>
+
+<p><code>api.ipify.org</code> 是合法公网 IP 查询服务，本样本将其作为环境信息收集工具，不建议仅凭该域名判定其他程序恶意。</p>
+<h3 id="10-3-主机特征"><a href="#10-3-主机特征" class="headerlink" title="10.3 主机特征"></a>10.3 主机特征</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs text">分组标识: 1910_nsw<br>导出函数: MVELLJHNDSVBJLD<br>内部模块名: MASSLoader.dll<br>临时文件名前缀: &quot; @ &quot;<br>User-Agent: Mozilla/5.0 (Windows NT 6.1; Win64; x64; Trident/7.0; rv:11.0) like Gecko<br></code></pre></td></tr></table></figure>
+
+<h3 id="10-4-配置与协议特征"><a href="#10-4-配置与协议特征" class="headerlink" title="10.4 配置与协议特征"></a>10.4 配置与协议特征</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs text">RC4 密钥种子:<br>C5 8B 00 15 7F 8E 92 88<br><br>SHA-1:<br>11F668918F469D61362F3AACC9F93117D2A1096B<br><br>RC4 实际密钥:<br>11 F6 68 91 8F<br><br>响应 XOR 值:<br>0x7A<br><br>自定义压缩头:<br>80 A8 15 54<br></code></pre></td></tr></table></figure>
+
+<h2 id="11-检测与排查建议"><a href="#11-检测与排查建议" class="headerlink" title="11. 检测与排查建议"></a>11. 检测与排查建议</h2><ol>
+<li>在 DNS、代理、防火墙和 PCAP 中搜索三个 C2 域名及 <code>/8/forum.php</code> 路径。</li>
+<li>搜索包含 <code>BUILD=1910_nsw</code> 或 <code>GUID=</code>、<code>EXT=</code>、<code>TYPE=1</code> 组合字段的异常 HTTP POST。</li>
+<li>检查 <code>rundll32.exe</code> 是否加载名称随机或位于临时目录的 DLL，尤其是调用导出函数 <code>MVELLJHNDSVBJLD</code> 的情况。</li>
+<li>检查 <code>svchost.exe</code> 是否出现异常父进程、异常网络连接或非系统模块。</li>
+<li>因为没有发现本组件的持久化代码，应继续检查启动项、服务、计划任务、浏览器扩展、快捷方式和最近写入的 DLL。</li>
+<li>若主机曾实际运行该样本，建议基于失陷程度进行凭据轮换、横向移动排查和必要时重装。</li>
+</ol>
+<h2 id="12-分析限制"><a href="#12-分析限制" class="headerlink" title="12. 分析限制"></a>12. 分析限制</h2><ul>
+<li>原始 PE 文件未提供，哈希、架构和导出信息取自 IDA 数据库内保存的原始文件元数据。</li>
+<li>当前分析材料只有 <code>remove_shell.dll.i64</code>，没有其他样本或配套组件。</li>
+<li>分析者报告该 DLL 来自一层带 Hancitor 特征的外壳，但壳样本、脱壳过程和壳层哈希未包含在当前分析材料中，因此该线索无法单独复核。</li>
+<li>当前环境没有 IDA Pro，因此通过只读 IDA 数据库解析和静态反汇编完成分析，未执行样本。</li>
+<li>未与 C2 建立连接，服务器当前状态和实际下发载荷未知。</li>
+<li><code>MASSLoader</code> 是样本内部使用的名称，“Hancitor 特征壳”是外层保护线索，两者均不足以单独完成家族归属；需要结合原始 PE、壳层哈希、PDB、下载载荷或外部情报进一步确认。</li>
+</ul>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E6%A0%B7%E6%9C%AC%E5%88%86%E6%9E%90/" class="category-chain-item">样本分析</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Hancitor/" class="print-no-link">#Hancitor</a>
+      
+        <a href="/tags/DLL-Loader/" class="print-no-link">#DLL Loader</a>
+      
+        <a href="/tags/%E9%9D%99%E6%80%81%E5%88%86%E6%9E%90/" class="print-no-link">#静态分析</a>
+      
+        <a href="/tags/IOC/" class="print-no-link">#IOC</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>具有 Hancitor 特征壳的 remove_shell.dll 样本分析</div>
+      <div>http://example.com/2026/11/25/remove_shell.dll 样本分析/</div>
+    </div>
+    <div class="license-meta">
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年11月25日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/11/25/Havoc%20Demon%20%E6%BA%90%E7%A0%81%E9%98%85%E8%AF%BB%E7%AC%94%E8%AE%B0/" title="Havoc Demon 源码阅读笔记">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">Havoc Demon 源码阅读笔记</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/11/03/PE%20%E6%96%87%E4%BB%B6%E7%BB%93%E6%9E%84%E8%AF%A6%E8%A7%A3/" title="PE 文件结构详解">
+                        <span class="hidden-mobile">PE 文件结构详解</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

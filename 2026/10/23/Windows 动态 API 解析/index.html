@@ -1,0 +1,707 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/images/head.png">
+  <link rel="icon" href="/images/head.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="John Doe">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="动态 API 解析用于在运行期获取函数地址，避免在导入表中留下目标函数。常见实现分为两类：一类依赖 LoadLibrary 与 GetProcAddress，另一类直接遍历 PEB、模块链表和导出表。 本文从两类实现入手，重点分析纯动态解析中 PEB、Ldr、InLoadOrderModuleList 与 EAT 的访问方式。 一、动态解析的两种方式动态解析通常分为两条路径：一条依赖 Win32">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Windows 动态 API 解析">
+<meta property="og:url" content="http://example.com/2026/10/23/Windows%20%E5%8A%A8%E6%80%81%20API%20%E8%A7%A3%E6%9E%90/index.html">
+<meta property="og:site_name" content="Sally的blog">
+<meta property="og:description" content="动态 API 解析用于在运行期获取函数地址，避免在导入表中留下目标函数。常见实现分为两类：一类依赖 LoadLibrary 与 GetProcAddress，另一类直接遍历 PEB、模块链表和导出表。 本文从两类实现入手，重点分析纯动态解析中 PEB、Ldr、InLoadOrderModuleList 与 EAT 的访问方式。 一、动态解析的两种方式动态解析通常分为两条路径：一条依赖 Win32">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-10-23T07:56:47.000Z">
+<meta property="article:modified_time" content="2026-12-03T14:29:40.084Z">
+<meta property="article:author" content="John Doe">
+<meta property="article:tag" content="Windows">
+<meta property="article:tag" content="PEB">
+<meta property="article:tag" content="EAT">
+<meta property="article:tag" content="API Resolution">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>Windows 动态 API 解析 - Sally的blog</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"example.com","root":"/","version":"1.9.8","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 7.3.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>Sally&#39;s Blog</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/links/" target="_self">
+                <i class="iconfont icon-link-fill"></i>
+                <span>友链</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="Windows 动态 API 解析"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-10-23 15:56" pubdate>
+          2026年10月23日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          1.9k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          17 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">Windows 动态 API 解析</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <p>动态 API 解析用于在运行期获取函数地址，避免在导入表中留下目标函数。常见实现分为两类：一类依赖 <code>LoadLibrary</code> 与 <code>GetProcAddress</code>，另一类直接遍历 PEB、模块链表和导出表。</p>
+<p>本文从两类实现入手，重点分析纯动态解析中 PEB、<code>Ldr</code>、<code>InLoadOrderModuleList</code> 与 EAT 的访问方式。</p>
+<h2 id="一、动态解析的两种方式"><a href="#一、动态解析的两种方式" class="headerlink" title="一、动态解析的两种方式"></a>一、动态解析的两种方式</h2><p>动态解析通常分为两条路径：一条依赖 Win32 API，另一条直接访问进程结构。</p>
+<h3 id="1-1-通过-LoadLibrary-与-GetProcAddress"><a href="#1-1-通过-LoadLibrary-与-GetProcAddress" class="headerlink" title="1.1 通过 LoadLibrary 与 GetProcAddress"></a>1.1 通过 LoadLibrary 与 GetProcAddress</h3><p>如果不导入头文件，也可以通过 LoadLibrary 和 GetProcAddress 函数解析出函数地址，例如：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br></pre></td><td class="code"><pre><code class="hljs C"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;windows.h&gt;</span></span><br><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span><br><br><span class="hljs-comment">// 1. 定义目标函数的函数指针类型（与 MessageBoxW 原型保持一致）</span><br><span class="hljs-keyword">typedef</span> <span class="hljs-title function_">int</span> <span class="hljs-params">(WINAPI *pfnMessageBoxW)</span><span class="hljs-params">(</span><br><span class="hljs-params">    HWND    hWnd,</span><br><span class="hljs-params">    LPCWSTR lpText,</span><br><span class="hljs-params">    LPCWSTR lpCaption,</span><br><span class="hljs-params">    UINT    uType</span><br><span class="hljs-params">)</span>;<br><br><span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">()</span> &#123;<br>    <span class="hljs-comment">// 2. 加载目标 DLL 模块到当前进程地址空间</span><br>    HMODULE hUser32 = LoadLibraryW(<span class="hljs-string">L&quot;user32.dll&quot;</span>);<br><br>    <span class="hljs-comment">// 3. 解析导出函数地址</span><br>    pfnMessageBoxW MyMessageBoxW = (pfnMessageBoxW)GetProcAddress(<br>	    hUser32, <span class="hljs-string">&quot;MessageBoxW&quot;</span><br>	);<br><br>    <span class="hljs-comment">// 4. 通过函数指针调用目标函数</span><br>    MyMessageBoxW(<br>	    <span class="hljs-literal">NULL</span>, <br>	    <span class="hljs-string">L&quot;这是通过动态加载调用的弹窗！&quot;</span>, <br>	    <span class="hljs-string">L&quot;动态调用&quot;</span>, <br>	    MB_OK | MB_ICONINFORMATION<br>	    );<br><br>    <span class="hljs-comment">// 5. 递减模块引用计数（归零时从地址空间卸载）</span><br>    FreeLibrary(hUser32);<br><br>    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>该方式实现简单，但 <code>LoadLibrary</code> 与 <code>GetProcAddress</code> 是 EDR 重点监控的 API，直接使用会增加暴露风险。</p>
+<h3 id="1-2-纯动态解析"><a href="#1-2-纯动态解析" class="headerlink" title="1.2 纯动态解析"></a>1.2 纯动态解析</h3><p>纯动态解析先定位已加载 DLL 的基址，再解析其 EAT，从而获取导出函数地址。<br>模块基址可以从 PEB 中取得。PEB 包含进程级信息，其中就包括已加载模块及其基址。</p>
+<h4 id="1-2-1-获取-PEB"><a href="#1-2-1-获取-PEB" class="headerlink" title="1.2.1 获取 PEB"></a>1.2.1 获取 PEB</h4><p>在 Windows x64 进程中，<code>gs</code> 寄存器指向 TEB，TEB 结构如下：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br><span class="line">73</span><br><span class="line">74</span><br><span class="line">75</span><br><span class="line">76</span><br><span class="line">77</span><br><span class="line">78</span><br><span class="line">79</span><br><span class="line">80</span><br><span class="line">81</span><br><span class="line">82</span><br><span class="line">83</span><br><span class="line">84</span><br><span class="line">85</span><br><span class="line">86</span><br><span class="line">87</span><br><span class="line">88</span><br><span class="line">89</span><br><span class="line">90</span><br><span class="line">91</span><br><span class="line">92</span><br><span class="line">93</span><br><span class="line">94</span><br><span class="line">95</span><br><span class="line">96</span><br><span class="line">97</span><br><span class="line">98</span><br><span class="line">99</span><br><span class="line">100</span><br><span class="line">101</span><br><span class="line">102</span><br><span class="line">103</span><br><span class="line">104</span><br><span class="line">105</span><br><span class="line">106</span><br><span class="line">107</span><br><span class="line">108</span><br><span class="line">109</span><br><span class="line">110</span><br><span class="line">111</span><br><span class="line">112</span><br><span class="line">113</span><br><span class="line">114</span><br><span class="line">115</span><br><span class="line">116</span><br><span class="line">117</span><br><span class="line">118</span><br><span class="line">119</span><br><span class="line">120</span><br><span class="line">121</span><br><span class="line">122</span><br><span class="line">123</span><br><span class="line">124</span><br><span class="line">125</span><br><span class="line">126</span><br><span class="line">127</span><br><span class="line">128</span><br><span class="line">129</span><br><span class="line">130</span><br><span class="line">131</span><br><span class="line">132</span><br><span class="line">133</span><br><span class="line">134</span><br><span class="line">135</span><br><span class="line">136</span><br><span class="line">137</span><br><span class="line">138</span><br><span class="line">139</span><br><span class="line">140</span><br><span class="line">141</span><br><span class="line">142</span><br><span class="line">143</span><br><span class="line">144</span><br><span class="line">145</span><br></pre></td><td class="code"><pre><code class="hljs C"><span class="hljs-comment">//0x1838 bytes (sizeof)</span><br><span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">TEB</span> &#123;</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">NT_TIB</span> <span class="hljs-title">NtTib</span>;</span>                                                   <span class="hljs-comment">//0x0</span><br>    VOID* EnvironmentPointer;                                               <span class="hljs-comment">//0x38</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">CLIENT_ID</span> <span class="hljs-title">ClientId</span>;</span>                                             <span class="hljs-comment">//0x40</span><br>    VOID* ActiveRpcHandle;                                                  <span class="hljs-comment">//0x50</span><br>    VOID* ThreadLocalStoragePointer;                                        <span class="hljs-comment">//0x58</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">PEB</span>* <span class="hljs-title">ProcessEnvironmentBlock</span>;</span>                                   <span class="hljs-comment">//0x60</span><br>    ULONG LastErrorValue;                                                   <span class="hljs-comment">//0x68</span><br>    ULONG CountOfOwnedCriticalSections;                                     <span class="hljs-comment">//0x6c</span><br>    VOID* CsrClientThread;                                                  <span class="hljs-comment">//0x70</span><br>    VOID* Win32ThreadInfo;                                                  <span class="hljs-comment">//0x78</span><br>    ULONG User32Reserved[<span class="hljs-number">26</span>];                                               <span class="hljs-comment">//0x80</span><br>    ULONG UserReserved[<span class="hljs-number">5</span>];                                                  <span class="hljs-comment">//0xe8</span><br>    VOID* WOW32Reserved;                                                    <span class="hljs-comment">//0x100</span><br>    ULONG CurrentLocale;                                                    <span class="hljs-comment">//0x108</span><br>    ULONG FpSoftwareStatusRegister;                                         <span class="hljs-comment">//0x10c</span><br>    VOID* ReservedForDebuggerInstrumentation[<span class="hljs-number">16</span>];                           <span class="hljs-comment">//0x110</span><br>    VOID* SystemReserved1[<span class="hljs-number">30</span>];                                              <span class="hljs-comment">//0x190</span><br>    CHAR PlaceholderCompatibilityMode;                                      <span class="hljs-comment">//0x280</span><br>    UCHAR PlaceholderHydrationAlwaysExplicit;                               <span class="hljs-comment">//0x281</span><br>    CHAR PlaceholderReserved[<span class="hljs-number">10</span>];                                           <span class="hljs-comment">//0x282</span><br>    ULONG ProxiedProcessId;                                                 <span class="hljs-comment">//0x28c</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">ACTIVATION_CONTEXT_STACK</span> _<span class="hljs-title">ActivationStack</span>;</span>                      <span class="hljs-comment">//0x290</span><br>    UCHAR WorkingOnBehalfTicket[<span class="hljs-number">8</span>];                                         <span class="hljs-comment">//0x2b8</span><br>    LONG ExceptionCode;                                                     <span class="hljs-comment">//0x2c0</span><br>    UCHAR Padding0[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x2c4</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">ACTIVATION_CONTEXT_STACK</span>* <span class="hljs-title">ActivationContextStackPointer</span>;</span>        <span class="hljs-comment">//0x2c8</span><br>    ULONGLONG InstrumentationCallbackSp;                                    <span class="hljs-comment">//0x2d0</span><br>    ULONGLONG InstrumentationCallbackPreviousPc;                            <span class="hljs-comment">//0x2d8</span><br>    ULONGLONG InstrumentationCallbackPreviousSp;                            <span class="hljs-comment">//0x2e0</span><br>    ULONG TxFsContext;                                                      <span class="hljs-comment">//0x2e8</span><br>    UCHAR InstrumentationCallbackDisabled;                                  <span class="hljs-comment">//0x2ec</span><br>    UCHAR UnalignedLoadStoreExceptions;                                     <span class="hljs-comment">//0x2ed</span><br>    UCHAR Padding1[<span class="hljs-number">2</span>];                                                      <span class="hljs-comment">//0x2ee</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">GDI_TEB_BATCH</span> <span class="hljs-title">GdiTebBatch</span>;</span>                                      <span class="hljs-comment">//0x2f0</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">CLIENT_ID</span> <span class="hljs-title">RealClientId</span>;</span>                                         <span class="hljs-comment">//0x7d8</span><br>    VOID* GdiCachedProcessHandle;                                           <span class="hljs-comment">//0x7e8</span><br>    ULONG GdiClientPID;                                                     <span class="hljs-comment">//0x7f0</span><br>    ULONG GdiClientTID;                                                     <span class="hljs-comment">//0x7f4</span><br>    VOID* GdiThreadLocalInfo;                                               <span class="hljs-comment">//0x7f8</span><br>    ULONGLONG Win32ClientInfo[<span class="hljs-number">62</span>];                                          <span class="hljs-comment">//0x800</span><br>    VOID* glDispatchTable[<span class="hljs-number">233</span>];                                             <span class="hljs-comment">//0x9f0</span><br>    ULONGLONG glReserved1[<span class="hljs-number">29</span>];                                              <span class="hljs-comment">//0x1138</span><br>    VOID* glReserved2;                                                      <span class="hljs-comment">//0x1220</span><br>    VOID* glSectionInfo;                                                    <span class="hljs-comment">//0x1228</span><br>    VOID* glSection;                                                        <span class="hljs-comment">//0x1230</span><br>    VOID* glTable;                                                          <span class="hljs-comment">//0x1238</span><br>    VOID* glCurrentRC;                                                      <span class="hljs-comment">//0x1240</span><br>    VOID* glContext;                                                        <span class="hljs-comment">//0x1248</span><br>    ULONG LastStatusValue;                                                  <span class="hljs-comment">//0x1250</span><br>    UCHAR Padding2[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x1254</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">UNICODE_STRING</span> <span class="hljs-title">StaticUnicodeString</span>;</span>                             <span class="hljs-comment">//0x1258</span><br>    WCHAR StaticUnicodeBuffer[<span class="hljs-number">261</span>];                                         <span class="hljs-comment">//0x1268</span><br>    UCHAR Padding3[<span class="hljs-number">6</span>];                                                      <span class="hljs-comment">//0x1472</span><br>    VOID* DeallocationStack;                                                <span class="hljs-comment">//0x1478</span><br>    VOID* TlsSlots[<span class="hljs-number">64</span>];                                                     <span class="hljs-comment">//0x1480</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span> <span class="hljs-title">TlsLinks</span>;</span>                                            <span class="hljs-comment">//0x1680</span><br>    VOID* Vdm;                                                              <span class="hljs-comment">//0x1690</span><br>    VOID* ReservedForNtRpc;                                                 <span class="hljs-comment">//0x1698</span><br>    VOID* DbgSsReserved[<span class="hljs-number">2</span>];                                                 <span class="hljs-comment">//0x16a0</span><br>    ULONG HardErrorMode;                                                    <span class="hljs-comment">//0x16b0</span><br>    UCHAR Padding4[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x16b4</span><br>    VOID* Instrumentation[<span class="hljs-number">11</span>];                                              <span class="hljs-comment">//0x16b8</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">GUID</span> <span class="hljs-title">ActivityId</span>;</span>                                                <span class="hljs-comment">//0x1710</span><br>    VOID* SubProcessTag;                                                    <span class="hljs-comment">//0x1720</span><br>    VOID* PerflibData;                                                      <span class="hljs-comment">//0x1728</span><br>    VOID* EtwTraceData;                                                     <span class="hljs-comment">//0x1730</span><br>    VOID* WinSockData;                                                      <span class="hljs-comment">//0x1738</span><br>    ULONG GdiBatchCount;                                                    <span class="hljs-comment">//0x1740</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span></span><br><span class="hljs-class">    &#123;</span><br>        <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">PROCESSOR_NUMBER</span> <span class="hljs-title">CurrentIdealProcessor</span>;</span>                     <span class="hljs-comment">//0x1744</span><br>        ULONG IdealProcessorValue;                                          <span class="hljs-comment">//0x1744</span><br>        <span class="hljs-class"><span class="hljs-keyword">struct</span></span><br><span class="hljs-class">        &#123;</span><br>            UCHAR ReservedPad0;                                             <span class="hljs-comment">//0x1744</span><br>            UCHAR ReservedPad1;                                             <span class="hljs-comment">//0x1745</span><br>            UCHAR ReservedPad2;                                             <span class="hljs-comment">//0x1746</span><br>            UCHAR IdealProcessor;                                           <span class="hljs-comment">//0x1747</span><br>        &#125;;<br>    &#125;;<br>    ULONG GuaranteedStackBytes;                                             <span class="hljs-comment">//0x1748</span><br>    UCHAR Padding5[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x174c</span><br>    VOID* ReservedForPerf;                                                  <span class="hljs-comment">//0x1750</span><br>    VOID* ReservedForOle;                                                   <span class="hljs-comment">//0x1758</span><br>    ULONG WaitingOnLoaderLock;                                              <span class="hljs-comment">//0x1760</span><br>    UCHAR Padding6[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x1764</span><br>    VOID* SavedPriorityState;                                               <span class="hljs-comment">//0x1768</span><br>    ULONGLONG ReservedForCodeCoverage;                                      <span class="hljs-comment">//0x1770</span><br>    VOID* ThreadPoolData;                                                   <span class="hljs-comment">//0x1778</span><br>    VOID** TlsExpansionSlots;                                               <span class="hljs-comment">//0x1780</span><br>    VOID* DeallocationBStore;                                               <span class="hljs-comment">//0x1788</span><br>    VOID* BStoreLimit;                                                      <span class="hljs-comment">//0x1790</span><br>    ULONG MuiGeneration;                                                    <span class="hljs-comment">//0x1798</span><br>    ULONG IsImpersonating;                                                  <span class="hljs-comment">//0x179c</span><br>    VOID* NlsCache;                                                         <span class="hljs-comment">//0x17a0</span><br>    VOID* pShimData;                                                        <span class="hljs-comment">//0x17a8</span><br>    ULONG HeapData;                                                         <span class="hljs-comment">//0x17b0</span><br>    UCHAR Padding7[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x17b4</span><br>    VOID* CurrentTransactionHandle;                                         <span class="hljs-comment">//0x17b8</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">TEB_ACTIVE_FRAME</span>* <span class="hljs-title">ActiveFrame</span>;</span>                                  <span class="hljs-comment">//0x17c0</span><br>    VOID* FlsData;                                                          <span class="hljs-comment">//0x17c8</span><br>    VOID* PreferredLanguages;                                               <span class="hljs-comment">//0x17d0</span><br>    VOID* UserPrefLanguages;                                                <span class="hljs-comment">//0x17d8</span><br>    VOID* MergedPrefLanguages;                                              <span class="hljs-comment">//0x17e0</span><br>    ULONG MuiImpersonation;                                                 <span class="hljs-comment">//0x17e8</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span></span><br><span class="hljs-class">    &#123;</span><br>        <span class="hljs-keyword">volatile</span> USHORT CrossTebFlags;                                      <span class="hljs-comment">//0x17ec</span><br>        USHORT SpareCrossTebBits:<span class="hljs-number">16</span>;                                        <span class="hljs-comment">//0x17ec</span><br>    &#125;;<br>    <span class="hljs-class"><span class="hljs-keyword">union</span></span><br><span class="hljs-class">    &#123;</span><br>        USHORT SameTebFlags;                                                <span class="hljs-comment">//0x17ee</span><br>        <span class="hljs-class"><span class="hljs-keyword">struct</span></span><br><span class="hljs-class">        &#123;</span><br>            USHORT SafeThunkCall:<span class="hljs-number">1</span>;                                         <span class="hljs-comment">//0x17ee</span><br>            USHORT InDebugPrint:<span class="hljs-number">1</span>;                                          <span class="hljs-comment">//0x17ee</span><br>            USHORT HasFiberData:<span class="hljs-number">1</span>;                                          <span class="hljs-comment">//0x17ee</span><br>            USHORT SkipThreadAttach:<span class="hljs-number">1</span>;                                      <span class="hljs-comment">//0x17ee</span><br>            USHORT WerInShipAssertCode:<span class="hljs-number">1</span>;                                   <span class="hljs-comment">//0x17ee</span><br>            USHORT RanProcessInit:<span class="hljs-number">1</span>;                                        <span class="hljs-comment">//0x17ee</span><br>            USHORT ClonedThread:<span class="hljs-number">1</span>;                                          <span class="hljs-comment">//0x17ee</span><br>            USHORT SuppressDebugMsg:<span class="hljs-number">1</span>;                                      <span class="hljs-comment">//0x17ee</span><br>            USHORT DisableUserStackWalk:<span class="hljs-number">1</span>;                                  <span class="hljs-comment">//0x17ee</span><br>            USHORT RtlExceptionAttached:<span class="hljs-number">1</span>;                                  <span class="hljs-comment">//0x17ee</span><br>            USHORT InitialThread:<span class="hljs-number">1</span>;                                         <span class="hljs-comment">//0x17ee</span><br>            USHORT SessionAware:<span class="hljs-number">1</span>;                                          <span class="hljs-comment">//0x17ee</span><br>            USHORT LoadOwner:<span class="hljs-number">1</span>;                                             <span class="hljs-comment">//0x17ee</span><br>            USHORT LoaderWorker:<span class="hljs-number">1</span>;                                          <span class="hljs-comment">//0x17ee</span><br>            USHORT SkipLoaderInit:<span class="hljs-number">1</span>;                                        <span class="hljs-comment">//0x17ee</span><br>            USHORT SpareSameTebBits:<span class="hljs-number">1</span>;                                      <span class="hljs-comment">//0x17ee</span><br>        &#125;;<br>    &#125;;<br>    VOID* TxnScopeEnterCallback;                                            <span class="hljs-comment">//0x17f0</span><br>    VOID* TxnScopeExitCallback;                                             <span class="hljs-comment">//0x17f8</span><br>    VOID* TxnScopeContext;                                                  <span class="hljs-comment">//0x1800</span><br>    ULONG LockCount;                                                        <span class="hljs-comment">//0x1808</span><br>    LONG WowTebOffset;                                                      <span class="hljs-comment">//0x180c</span><br>    VOID* ResourceRetValue;                                                 <span class="hljs-comment">//0x1810</span><br>    VOID* ReservedForWdf;                                                   <span class="hljs-comment">//0x1818</span><br>    ULONGLONG ReservedForCrt;                                               <span class="hljs-comment">//0x1820</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">GUID</span> <span class="hljs-title">EffectiveContainerId</span>;</span>                                      <span class="hljs-comment">//0x1828</span><br>&#125;; <br></code></pre></td></tr></table></figure>
+
+<p>注意到在偏移为 0x60 处存储着指向 PEB 的指针，也就是说可以通过访问 <code>gs:[0x60]</code> 来访问 PEB 。</p>
+<h4 id="1-2-2-获取-Ldr"><a href="#1-2-2-获取-Ldr" class="headerlink" title="1.2.2 获取 Ldr"></a>1.2.2 获取 Ldr</h4><p>在 PEB 中，与已加载的 dll 相关的字段是 Ldr[7] 。以下是 PEB 的结构：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br><span class="line">73</span><br><span class="line">74</span><br><span class="line">75</span><br><span class="line">76</span><br><span class="line">77</span><br><span class="line">78</span><br><span class="line">79</span><br><span class="line">80</span><br><span class="line">81</span><br><span class="line">82</span><br><span class="line">83</span><br><span class="line">84</span><br><span class="line">85</span><br><span class="line">86</span><br><span class="line">87</span><br><span class="line">88</span><br><span class="line">89</span><br><span class="line">90</span><br><span class="line">91</span><br><span class="line">92</span><br><span class="line">93</span><br><span class="line">94</span><br><span class="line">95</span><br><span class="line">96</span><br><span class="line">97</span><br><span class="line">98</span><br><span class="line">99</span><br><span class="line">100</span><br><span class="line">101</span><br><span class="line">102</span><br><span class="line">103</span><br><span class="line">104</span><br><span class="line">105</span><br><span class="line">106</span><br><span class="line">107</span><br><span class="line">108</span><br><span class="line">109</span><br><span class="line">110</span><br><span class="line">111</span><br><span class="line">112</span><br><span class="line">113</span><br><span class="line">114</span><br><span class="line">115</span><br><span class="line">116</span><br><span class="line">117</span><br><span class="line">118</span><br><span class="line">119</span><br><span class="line">120</span><br><span class="line">121</span><br><span class="line">122</span><br><span class="line">123</span><br><span class="line">124</span><br><span class="line">125</span><br><span class="line">126</span><br><span class="line">127</span><br><span class="line">128</span><br><span class="line">129</span><br><span class="line">130</span><br><span class="line">131</span><br><span class="line">132</span><br><span class="line">133</span><br><span class="line">134</span><br><span class="line">135</span><br><span class="line">136</span><br><span class="line">137</span><br><span class="line">138</span><br><span class="line">139</span><br><span class="line">140</span><br><span class="line">141</span><br><span class="line">142</span><br><span class="line">143</span><br><span class="line">144</span><br><span class="line">145</span><br><span class="line">146</span><br></pre></td><td class="code"><pre><code class="hljs C"><span class="hljs-comment">//0x7c8 bytes (sizeof)</span><br><span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">PEB</span></span><br><span class="hljs-class">&#123;</span><br>    UCHAR InheritedAddressSpace;                                            <span class="hljs-comment">//0x0</span><br>    UCHAR ReadImageFileExecOptions;                                         <span class="hljs-comment">//0x1</span><br>    UCHAR BeingDebugged;                                                    <span class="hljs-comment">//0x2</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span></span><br><span class="hljs-class">    &#123;</span><br>        UCHAR BitField;                                                     <span class="hljs-comment">//0x3</span><br>        <span class="hljs-class"><span class="hljs-keyword">struct</span></span><br><span class="hljs-class">        &#123;</span><br>            UCHAR ImageUsesLargePages:<span class="hljs-number">1</span>;                                    <span class="hljs-comment">//0x3</span><br>            UCHAR IsProtectedProcess:<span class="hljs-number">1</span>;                                     <span class="hljs-comment">//0x3</span><br>            UCHAR IsImageDynamicallyRelocated:<span class="hljs-number">1</span>;                            <span class="hljs-comment">//0x3</span><br>            UCHAR SkipPatchingUser32Forwarders:<span class="hljs-number">1</span>;                           <span class="hljs-comment">//0x3</span><br>            UCHAR IsPackagedProcess:<span class="hljs-number">1</span>;                                      <span class="hljs-comment">//0x3</span><br>            UCHAR IsAppContainer:<span class="hljs-number">1</span>;                                         <span class="hljs-comment">//0x3</span><br>            UCHAR IsProtectedProcessLight:<span class="hljs-number">1</span>;                                <span class="hljs-comment">//0x3</span><br>            UCHAR IsLongPathAwareProcess:<span class="hljs-number">1</span>;                                 <span class="hljs-comment">//0x3</span><br>        &#125;;<br>    &#125;;<br>    UCHAR Padding0[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x4</span><br>    VOID* Mutant;                                                           <span class="hljs-comment">//0x8</span><br>    VOID* ImageBaseAddress;                                                 <span class="hljs-comment">//0x10</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">PEB_LDR_DATA</span>* <span class="hljs-title">Ldr</span>;</span>                                              <span class="hljs-comment">//0x18</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">RTL_USER_PROCESS_PARAMETERS</span>* <span class="hljs-title">ProcessParameters</span>;</span>                 <span class="hljs-comment">//0x20</span><br>    VOID* SubSystemData;                                                    <span class="hljs-comment">//0x28</span><br>    VOID* ProcessHeap;                                                      <span class="hljs-comment">//0x30</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">RTL_CRITICAL_SECTION</span>* <span class="hljs-title">FastPebLock</span>;</span>                              <span class="hljs-comment">//0x38</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span> _<span class="hljs-title">SLIST_HEADER</span>* <span class="hljs-title">volatile</span> <span class="hljs-title">AtlThunkSListPtr</span>;</span>                         <span class="hljs-comment">//0x40</span><br>    VOID* IFEOKey;                                                          <span class="hljs-comment">//0x48</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span></span><br><span class="hljs-class">    &#123;</span><br>        ULONG CrossProcessFlags;                                            <span class="hljs-comment">//0x50</span><br>        <span class="hljs-class"><span class="hljs-keyword">struct</span></span><br><span class="hljs-class">        &#123;</span><br>            ULONG ProcessInJob:<span class="hljs-number">1</span>;                                           <span class="hljs-comment">//0x50</span><br>            ULONG ProcessInitializing:<span class="hljs-number">1</span>;                                    <span class="hljs-comment">//0x50</span><br>            ULONG ProcessUsingVEH:<span class="hljs-number">1</span>;                                        <span class="hljs-comment">//0x50</span><br>            ULONG ProcessUsingVCH:<span class="hljs-number">1</span>;                                        <span class="hljs-comment">//0x50</span><br>            ULONG ProcessUsingFTH:<span class="hljs-number">1</span>;                                        <span class="hljs-comment">//0x50</span><br>            ULONG ProcessPreviouslyThrottled:<span class="hljs-number">1</span>;                             <span class="hljs-comment">//0x50</span><br>            ULONG ProcessCurrentlyThrottled:<span class="hljs-number">1</span>;                              <span class="hljs-comment">//0x50</span><br>            ULONG ProcessImagesHotPatched:<span class="hljs-number">1</span>;                                <span class="hljs-comment">//0x50</span><br>            ULONG ReservedBits0:<span class="hljs-number">24</span>;                                         <span class="hljs-comment">//0x50</span><br>        &#125;;<br>    &#125;;<br>    UCHAR Padding1[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x54</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span></span><br><span class="hljs-class">    &#123;</span><br>        VOID* KernelCallbackTable;                                          <span class="hljs-comment">//0x58</span><br>        VOID* UserSharedInfoPtr;                                            <span class="hljs-comment">//0x58</span><br>    &#125;;<br>    ULONG SystemReserved;                                                   <span class="hljs-comment">//0x60</span><br>    ULONG AtlThunkSListPtr32;                                               <span class="hljs-comment">//0x64</span><br>    VOID* ApiSetMap;                                                        <span class="hljs-comment">//0x68</span><br>    ULONG TlsExpansionCounter;                                              <span class="hljs-comment">//0x70</span><br>    UCHAR Padding2[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x74</span><br>    VOID* TlsBitmap;                                                        <span class="hljs-comment">//0x78</span><br>    ULONG TlsBitmapBits[<span class="hljs-number">2</span>];                                                 <span class="hljs-comment">//0x80</span><br>    VOID* ReadOnlySharedMemoryBase;                                         <span class="hljs-comment">//0x88</span><br>    VOID* SharedData;                                                       <span class="hljs-comment">//0x90</span><br>    VOID** ReadOnlyStaticServerData;                                        <span class="hljs-comment">//0x98</span><br>    VOID* AnsiCodePageData;                                                 <span class="hljs-comment">//0xa0</span><br>    VOID* OemCodePageData;                                                  <span class="hljs-comment">//0xa8</span><br>    VOID* UnicodeCaseTableData;                                             <span class="hljs-comment">//0xb0</span><br>    ULONG NumberOfProcessors;                                               <span class="hljs-comment">//0xb8</span><br>    ULONG NtGlobalFlag;                                                     <span class="hljs-comment">//0xbc</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span> _<span class="hljs-title">LARGE_INTEGER</span> <span class="hljs-title">CriticalSectionTimeout</span>;</span>                            <span class="hljs-comment">//0xc0</span><br>    ULONGLONG HeapSegmentReserve;                                           <span class="hljs-comment">//0xc8</span><br>    ULONGLONG HeapSegmentCommit;                                            <span class="hljs-comment">//0xd0</span><br>    ULONGLONG HeapDeCommitTotalFreeThreshold;                               <span class="hljs-comment">//0xd8</span><br>    ULONGLONG HeapDeCommitFreeBlockThreshold;                               <span class="hljs-comment">//0xe0</span><br>    ULONG NumberOfHeaps;                                                    <span class="hljs-comment">//0xe8</span><br>    ULONG MaximumNumberOfHeaps;                                             <span class="hljs-comment">//0xec</span><br>    VOID** ProcessHeaps;                                                    <span class="hljs-comment">//0xf0</span><br>    VOID* GdiSharedHandleTable;                                             <span class="hljs-comment">//0xf8</span><br>    VOID* ProcessStarterHelper;                                             <span class="hljs-comment">//0x100</span><br>    ULONG GdiDCAttributeList;                                               <span class="hljs-comment">//0x108</span><br>    UCHAR Padding3[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x10c</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">RTL_CRITICAL_SECTION</span>* <span class="hljs-title">LoaderLock</span>;</span>                               <span class="hljs-comment">//0x110</span><br>    ULONG OSMajorVersion;                                                   <span class="hljs-comment">//0x118</span><br>    ULONG OSMinorVersion;                                                   <span class="hljs-comment">//0x11c</span><br>    USHORT OSBuildNumber;                                                   <span class="hljs-comment">//0x120</span><br>    USHORT OSCSDVersion;                                                    <span class="hljs-comment">//0x122</span><br>    ULONG OSPlatformId;                                                     <span class="hljs-comment">//0x124</span><br>    ULONG ImageSubsystem;                                                   <span class="hljs-comment">//0x128</span><br>    ULONG ImageSubsystemMajorVersion;                                       <span class="hljs-comment">//0x12c</span><br>    ULONG ImageSubsystemMinorVersion;                                       <span class="hljs-comment">//0x130</span><br>    UCHAR Padding4[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x134</span><br>    ULONGLONG ActiveProcessAffinityMask;                                    <span class="hljs-comment">//0x138</span><br>    ULONG GdiHandleBuffer[<span class="hljs-number">60</span>];                                              <span class="hljs-comment">//0x140</span><br>    VOID (*PostProcessInitRoutine)();                                       <span class="hljs-comment">//0x230</span><br>    VOID* TlsExpansionBitmap;                                               <span class="hljs-comment">//0x238</span><br>    ULONG TlsExpansionBitmapBits[<span class="hljs-number">32</span>];                                       <span class="hljs-comment">//0x240</span><br>    ULONG SessionId;                                                        <span class="hljs-comment">//0x2c0</span><br>    UCHAR Padding5[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x2c4</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span> _<span class="hljs-title">ULARGE_INTEGER</span> <span class="hljs-title">AppCompatFlags</span>;</span>                                   <span class="hljs-comment">//0x2c8</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span> _<span class="hljs-title">ULARGE_INTEGER</span> <span class="hljs-title">AppCompatFlagsUser</span>;</span>                               <span class="hljs-comment">//0x2d0</span><br>    VOID* pShimData;                                                        <span class="hljs-comment">//0x2d8</span><br>    VOID* AppCompatInfo;                                                    <span class="hljs-comment">//0x2e0</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">UNICODE_STRING</span> <span class="hljs-title">CSDVersion</span>;</span>                                      <span class="hljs-comment">//0x2e8</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">ACTIVATION_CONTEXT_DATA</span>* <span class="hljs-title">ActivationContextData</span>;</span>                 <span class="hljs-comment">//0x2f8</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">ASSEMBLY_STORAGE_MAP</span>* <span class="hljs-title">ProcessAssemblyStorageMap</span>;</span>                <span class="hljs-comment">//0x300</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">ACTIVATION_CONTEXT_DATA</span>* <span class="hljs-title">SystemDefaultActivationContextData</span>;</span>    <span class="hljs-comment">//0x308</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">ASSEMBLY_STORAGE_MAP</span>* <span class="hljs-title">SystemAssemblyStorageMap</span>;</span>                 <span class="hljs-comment">//0x310</span><br>    ULONGLONG MinimumStackCommit;                                           <span class="hljs-comment">//0x318</span><br>    VOID* SparePointers[<span class="hljs-number">4</span>];                                                 <span class="hljs-comment">//0x320</span><br>    ULONG SpareUlongs[<span class="hljs-number">5</span>];                                                   <span class="hljs-comment">//0x340</span><br>    VOID* WerRegistrationData;                                              <span class="hljs-comment">//0x358</span><br>    VOID* WerShipAssertPtr;                                                 <span class="hljs-comment">//0x360</span><br>    VOID* pUnused;                                                          <span class="hljs-comment">//0x368</span><br>    VOID* pImageHeaderHash;                                                 <span class="hljs-comment">//0x370</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span></span><br><span class="hljs-class">    &#123;</span><br>        ULONG TracingFlags;                                                 <span class="hljs-comment">//0x378</span><br>        <span class="hljs-class"><span class="hljs-keyword">struct</span></span><br><span class="hljs-class">        &#123;</span><br>            ULONG HeapTracingEnabled:<span class="hljs-number">1</span>;                                     <span class="hljs-comment">//0x378</span><br>            ULONG CritSecTracingEnabled:<span class="hljs-number">1</span>;                                  <span class="hljs-comment">//0x378</span><br>            ULONG LibLoaderTracingEnabled:<span class="hljs-number">1</span>;                                <span class="hljs-comment">//0x378</span><br>            ULONG SpareTracingBits:<span class="hljs-number">29</span>;                                      <span class="hljs-comment">//0x378</span><br>        &#125;;<br>    &#125;;<br>    UCHAR Padding6[<span class="hljs-number">4</span>];                                                      <span class="hljs-comment">//0x37c</span><br>    ULONGLONG CsrServerReadOnlySharedMemoryBase;                            <span class="hljs-comment">//0x380</span><br>    ULONGLONG TppWorkerpListLock;                                           <span class="hljs-comment">//0x388</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span> <span class="hljs-title">TppWorkerpList</span>;</span>                                      <span class="hljs-comment">//0x390</span><br>    VOID* WaitOnAddressHashTable[<span class="hljs-number">128</span>];                                      <span class="hljs-comment">//0x3a0</span><br>    VOID* TelemetryCoverageHeader;                                          <span class="hljs-comment">//0x7a0</span><br>    ULONG CloudFileFlags;                                                   <span class="hljs-comment">//0x7a8</span><br>    ULONG CloudFileDiagFlags;                                               <span class="hljs-comment">//0x7ac</span><br>    CHAR PlaceholderCompatibilityMode;                                      <span class="hljs-comment">//0x7b0</span><br>    CHAR PlaceholderCompatibilityModeReserved[<span class="hljs-number">7</span>];                           <span class="hljs-comment">//0x7b1</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LEAP_SECOND_DATA</span>* <span class="hljs-title">LeapSecondData</span>;</span>                               <span class="hljs-comment">//0x7b8</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span></span><br><span class="hljs-class">    &#123;</span><br>        ULONG LeapSecondFlags;                                              <span class="hljs-comment">//0x7c0</span><br>        <span class="hljs-class"><span class="hljs-keyword">struct</span></span><br><span class="hljs-class">        &#123;</span><br>            ULONG SixtySecondEnabled:<span class="hljs-number">1</span>;                                     <span class="hljs-comment">//0x7c0</span><br>            ULONG Reserved:<span class="hljs-number">31</span>;                                              <span class="hljs-comment">//0x7c0</span><br>        &#125;;<br>    &#125;;<br>    ULONG NtGlobalFlag2;                                                    <span class="hljs-comment">//0x7c4</span><br>&#125;; <br></code></pre></td></tr></table></figure>
+
+<p>注意到，在 PEB 结构体偏移为 0x18 的地方储存着指向 Ldr 的指针。</p>
+<h4 id="1-2-3-遍历-InLoadOrderModuleList"><a href="#1-2-3-遍历-InLoadOrderModuleList" class="headerlink" title="1.2.3 遍历 InLoadOrderModuleList"></a>1.2.3 遍历 InLoadOrderModuleList</h4><p>Ldr 中有几项存储着加载的 dll 信息，也就是下面 Ldr 结构中的 InLoadOrderModuleList、InMemoryOrderModuleList、InInitializationOrderModuleList 字段。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs C"><span class="hljs-comment">//0x58 bytes (sizeof)</span><br><span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">PEB_LDR_DATA</span></span><br><span class="hljs-class">&#123;</span><br>    ULONG Length;                                                           <span class="hljs-comment">//0x0</span><br>    UCHAR Initialized;                                                      <span class="hljs-comment">//0x4</span><br>    VOID* SsHandle;                                                         <span class="hljs-comment">//0x8</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span> <span class="hljs-title">InLoadOrderModuleList</span>;</span>                               <span class="hljs-comment">//0x10</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span> <span class="hljs-title">InMemoryOrderModuleList</span>;</span>                             <span class="hljs-comment">//0x20</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span> <span class="hljs-title">InInitializationOrderModuleList</span>;</span>                     <span class="hljs-comment">//0x30</span><br>    VOID* EntryInProgress;                                                  <span class="hljs-comment">//0x40</span><br>    UCHAR ShutdownInProgress;                                               <span class="hljs-comment">//0x48</span><br>    VOID* ShutdownThreadId;                                                 <span class="hljs-comment">//0x50</span><br>&#125;; <br></code></pre></td></tr></table></figure>
+
+<p>三者选其中一个使用就行了，这里选择 InLoadOrderModuleList 来分析。</p>
+<h4 id="1-2-4-解析模块条目"><a href="#1-2-4-解析模块条目" class="headerlink" title="1.2.4 解析模块条目"></a>1.2.4 解析模块条目</h4><p>链表节点实际嵌入在 <code>_LDR_DATA_TABLE_ENTRY</code> 中，结构如下：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br><span class="line">73</span><br><span class="line">74</span><br><span class="line">75</span><br><span class="line">76</span><br></pre></td><td class="code"><pre><code class="hljs C"><span class="hljs-comment">//0x120 bytes (sizeof)</span><br><span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LDR_DATA_TABLE_ENTRY</span></span><br><span class="hljs-class">&#123;</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span> <span class="hljs-title">InLoadOrderLinks</span>;</span>                                    <span class="hljs-comment">//0x0</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span> <span class="hljs-title">InMemoryOrderLinks</span>;</span>                                  <span class="hljs-comment">//0x10</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span> <span class="hljs-title">InInitializationOrderLinks</span>;</span>                          <span class="hljs-comment">//0x20</span><br>    VOID* DllBase;                                                          <span class="hljs-comment">//0x30</span><br>    VOID* EntryPoint;                                                       <span class="hljs-comment">//0x38</span><br>    ULONG SizeOfImage;                                                      <span class="hljs-comment">//0x40</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">UNICODE_STRING</span> <span class="hljs-title">FullDllName</span>;</span>                                     <span class="hljs-comment">//0x48</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">UNICODE_STRING</span> <span class="hljs-title">BaseDllName</span>;</span>                                     <span class="hljs-comment">//0x58</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span></span><br><span class="hljs-class">    &#123;</span><br>        UCHAR FlagGroup[<span class="hljs-number">4</span>];                                                 <span class="hljs-comment">//0x68</span><br>        ULONG Flags;                                                        <span class="hljs-comment">//0x68</span><br>        <span class="hljs-class"><span class="hljs-keyword">struct</span></span><br><span class="hljs-class">        &#123;</span><br>            ULONG PackagedBinary:<span class="hljs-number">1</span>;                                         <span class="hljs-comment">//0x68</span><br>            ULONG MarkedForRemoval:<span class="hljs-number">1</span>;                                       <span class="hljs-comment">//0x68</span><br>            ULONG ImageDll:<span class="hljs-number">1</span>;                                               <span class="hljs-comment">//0x68</span><br>            ULONG LoadNotificationsSent:<span class="hljs-number">1</span>;                                  <span class="hljs-comment">//0x68</span><br>            ULONG TelemetryEntryProcessed:<span class="hljs-number">1</span>;                                <span class="hljs-comment">//0x68</span><br>            ULONG ProcessStaticImport:<span class="hljs-number">1</span>;                                    <span class="hljs-comment">//0x68</span><br>            ULONG InLegacyLists:<span class="hljs-number">1</span>;                                          <span class="hljs-comment">//0x68</span><br>            ULONG InIndexes:<span class="hljs-number">1</span>;                                              <span class="hljs-comment">//0x68</span><br>            ULONG ShimDll:<span class="hljs-number">1</span>;                                                <span class="hljs-comment">//0x68</span><br>            ULONG InExceptionTable:<span class="hljs-number">1</span>;                                       <span class="hljs-comment">//0x68</span><br>            ULONG ReservedFlags1:<span class="hljs-number">2</span>;                                         <span class="hljs-comment">//0x68</span><br>            ULONG LoadInProgress:<span class="hljs-number">1</span>;                                         <span class="hljs-comment">//0x68</span><br>            ULONG LoadConfigProcessed:<span class="hljs-number">1</span>;                                    <span class="hljs-comment">//0x68</span><br>            ULONG EntryProcessed:<span class="hljs-number">1</span>;                                         <span class="hljs-comment">//0x68</span><br>            ULONG ProtectDelayLoad:<span class="hljs-number">1</span>;                                       <span class="hljs-comment">//0x68</span><br>            ULONG ReservedFlags3:<span class="hljs-number">2</span>;                                         <span class="hljs-comment">//0x68</span><br>            ULONG DontCallForThreads:<span class="hljs-number">1</span>;                                     <span class="hljs-comment">//0x68</span><br>            ULONG ProcessAttachCalled:<span class="hljs-number">1</span>;                                    <span class="hljs-comment">//0x68</span><br>            ULONG ProcessAttachFailed:<span class="hljs-number">1</span>;                                    <span class="hljs-comment">//0x68</span><br>            ULONG CorDeferredValidate:<span class="hljs-number">1</span>;                                    <span class="hljs-comment">//0x68</span><br>            ULONG CorImage:<span class="hljs-number">1</span>;                                               <span class="hljs-comment">//0x68</span><br>            ULONG DontRelocate:<span class="hljs-number">1</span>;                                           <span class="hljs-comment">//0x68</span><br>            ULONG CorILOnly:<span class="hljs-number">1</span>;                                              <span class="hljs-comment">//0x68</span><br>            ULONG ChpeImage:<span class="hljs-number">1</span>;                                              <span class="hljs-comment">//0x68</span><br>            ULONG ReservedFlags5:<span class="hljs-number">2</span>;                                         <span class="hljs-comment">//0x68</span><br>            ULONG Redirected:<span class="hljs-number">1</span>;                                             <span class="hljs-comment">//0x68</span><br>            ULONG ReservedFlags6:<span class="hljs-number">2</span>;                                         <span class="hljs-comment">//0x68</span><br>            ULONG CompatDatabaseProcessed:<span class="hljs-number">1</span>;                                <span class="hljs-comment">//0x68</span><br>        &#125;;<br>    &#125;;<br>    USHORT ObsoleteLoadCount;                                               <span class="hljs-comment">//0x6c</span><br>    USHORT TlsIndex;                                                        <span class="hljs-comment">//0x6e</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span> <span class="hljs-title">HashLinks</span>;</span>                                           <span class="hljs-comment">//0x70</span><br>    ULONG TimeDateStamp;                                                    <span class="hljs-comment">//0x80</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">ACTIVATION_CONTEXT</span>* <span class="hljs-title">EntryPointActivationContext</span>;</span>                <span class="hljs-comment">//0x88</span><br>    VOID* Lock;                                                             <span class="hljs-comment">//0x90</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LDR_DDAG_NODE</span>* <span class="hljs-title">DdagNode</span>;</span>                                        <span class="hljs-comment">//0x98</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span> <span class="hljs-title">NodeModuleLink</span>;</span>                                      <span class="hljs-comment">//0xa0</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LDRP_LOAD_CONTEXT</span>* <span class="hljs-title">LoadContext</span>;</span>                                 <span class="hljs-comment">//0xb0</span><br>    VOID* ParentDllBase;                                                    <span class="hljs-comment">//0xb8</span><br>    VOID* SwitchBackContext;                                                <span class="hljs-comment">//0xc0</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">RTL_BALANCED_NODE</span> <span class="hljs-title">BaseAddressIndexNode</span>;</span>                         <span class="hljs-comment">//0xc8</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">RTL_BALANCED_NODE</span> <span class="hljs-title">MappingInfoIndexNode</span>;</span>                         <span class="hljs-comment">//0xe0</span><br>    ULONGLONG OriginalBase;                                                 <span class="hljs-comment">//0xf8</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span> _<span class="hljs-title">LARGE_INTEGER</span> <span class="hljs-title">LoadTime</span>;</span>                                          <span class="hljs-comment">//0x100</span><br>    ULONG BaseNameHashValue;                                                <span class="hljs-comment">//0x108</span><br>    <span class="hljs-class"><span class="hljs-keyword">enum</span> _<span class="hljs-title">LDR_DLL_LOAD_REASON</span> <span class="hljs-title">LoadReason</span>;</span>                                   <span class="hljs-comment">//0x10c</span><br>    ULONG ImplicitPathOptions;                                              <span class="hljs-comment">//0x110</span><br>    ULONG ReferenceCount;                                                   <span class="hljs-comment">//0x114</span><br>    ULONG DependentLoadFlags;                                               <span class="hljs-comment">//0x118</span><br>    UCHAR SigningLevel;                                                     <span class="hljs-comment">//0x11c</span><br>&#125;; <br><br><span class="hljs-comment">//0x10 bytes (sizeof)</span><br><span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span></span><br><span class="hljs-class">&#123;</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span>* <span class="hljs-title">Flink</span>;</span>                                              <span class="hljs-comment">//0x0</span><br>    <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">LIST_ENTRY</span>* <span class="hljs-title">Blink</span>;</span>                                              <span class="hljs-comment">//0x8</span><br>&#125;; <br></code></pre></td></tr></table></figure>
+
+<p>其中 <code>DllBase</code> 是模块在当前进程中的基址，<code>FullDllName</code> 与 <code>BaseDllName</code> 分别是模块路径和名称。<br>通过比对 BaseDllName 字段就能判断是否是想要获取的 dll，如果发现不是，也可以利用这个结构体本身的链表结构，获得下一个 dll 对应的 InLoadOrderModuleList 结构体，然后继续对比 BaseDllName 直到成功或者回到第一个。</p>
+<p>匹配成功后即可取得 <code>DllBase</code>，进入导出表解析阶段。</p>
+<h4 id="1-2-5-解析导出表（EAT）"><a href="#1-2-5-解析导出表（EAT）" class="headerlink" title="1.2.5 解析导出表（EAT）"></a>1.2.5 解析导出表（EAT）</h4><p>得到 Dll 基地址，下一步就要通过 PE 文件结构的知识，解析 Dll 的 EAT ，从而获取其中的导出函数的地址。<br>在 PE 文件的文件头中，有一个 e_lfanew 字段，指向了该文件的 NT 头，而 NT 头中有 optionalHeader 字段，其中存在一个 directories 数组，该数组的第一项就是 EAT 的 RVA，加上文件基地址就是 EAT 的地址。<br>而 EAT 的结构如下：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><code class="hljs C"><span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">IMAGE_EXPORT_DIRECTORY</span> &#123;</span><br>    DWORD   Characteristics;<br>    DWORD   TimeDateStamp;<br>    WORD    MajorVersion;<br>    WORD    MinorVersion;<br>    DWORD   Name;<br>    DWORD   Base;<br>    DWORD   NumberOfFunctions;<br>    DWORD   NumberOfNames;<br>    DWORD   AddressOfFunctions;     <span class="hljs-comment">// RVA from base of image</span><br>    DWORD   AddressOfNames;         <span class="hljs-comment">// RVA from base of image</span><br>    DWORD   AddressOfNameOrdinals;  <span class="hljs-comment">// RVA from base of image</span><br>&#125; IMAGE_EXPORT_DIRECTORY, *PIMAGE_EXPORT_DIRECTORY;<br></code></pre></td></tr></table></figure>
+
+<p>仅关注最后三个字段 AddressOfFunctions、AddressOfNames 和 AddressOfNameOrdinals，三个字段的值都是 RVA，具体地址需要加上程序基地址，其中三个具体对应的内容：</p>
+<ul>
+<li>AddressOfFunctions：一个 DWORD 数组，其中每一项都是该文件的导出函数的 RVA。</li>
+<li>AddressOfNames：一个 DWORD 数组，其中每一项都是该文件中按名字导出的函数的函数名的 RVA。</li>
+<li>AddressOfNameOrdinals：一个 WORD 数组，其中第 i 项也就是 AddressOfNames 第i项函数名在 AddressOfFunctions 中的索引。</li>
+</ul>
+<p>目标函数地址的查找过程如下：从 <code>AddressOfNames</code> 取得名称 RVA，加上模块基址后读取函数名；依次比较目标名称；命中后，用 <code>AddressOfNameOrdinals</code> 中的索引到 <code>AddressOfFunctions</code> 取函数 RVA，再加上模块基址得到最终地址。</p>
+<h2 id="二、实现上的改进"><a href="#二、实现上的改进" class="headerlink" title="二、实现上的改进"></a>二、实现上的改进</h2><p>基于上述结构可以实现 C 语言版本。实际使用中还可从以下方面改进。</p>
+<h3 id="2-1-字符串暴露"><a href="#2-1-字符串暴露" class="headerlink" title="2.1 字符串暴露"></a>2.1 字符串暴露</h3><p>若程序中直接出现目标函数名，静态扫描即可识别。<br>可以通过一些方式来绕过：</p>
+<ul>
+<li>给整个程序加壳</li>
+<li>不直接声明定义目标函数的函数名，而是采用先声明字符串数组而后逐位赋值的方式</li>
+<li>不直接对比函数名明文，而是对比函数名编码后的内容，提前准备目标函数编码后的内容，然后在程序中实现编码方法，在 NumberOfNames 取出函数名字符串后进行编码，再比对。</li>
+</ul>
+<h2 id="三、小结"><a href="#三、小结" class="headerlink" title="三、小结"></a>三、小结</h2><p><code>LoadLibrary</code>&#x2F;<code>GetProcAddress</code> 路径实现简单，但调用点明确，容易成为监控重点。纯动态解析把模块定位和符号解析都放在用户态完成，不再依赖这两个 API，但仍会留下 PEB 遍历、模块名比较和导出表扫描等行为特征。</p>
+<p>实际实现中还需要处理字符串暴露、模块名编码、转发导出以及不同 Windows 版本的 PEB&#x2F;Ldr 偏移差异。</p>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/windows/" class="category-chain-item">windows</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Windows/" class="print-no-link">#Windows</a>
+      
+        <a href="/tags/PEB/" class="print-no-link">#PEB</a>
+      
+        <a href="/tags/EAT/" class="print-no-link">#EAT</a>
+      
+        <a href="/tags/API-Resolution/" class="print-no-link">#API Resolution</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>Windows 动态 API 解析</div>
+      <div>http://example.com/2026/10/23/Windows 动态 API 解析/</div>
+    </div>
+    <div class="license-meta">
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年10月23日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/10/28/%E7%8E%B0%E4%BB%A3%E8%BF%9B%E7%A8%8B%E6%B3%A8%E5%85%A5%E6%8A%80%E6%9C%AF%E6%80%BB%E7%BB%93/" title="现代进程注入技术总结">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">现代进程注入技术总结</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/05/09/CVE-2023-26319%20%E5%B0%8F%E7%B1%B3%E8%B7%AF%E7%94%B1%E5%99%A8%E5%91%BD%E4%BB%A4%E6%B3%A8%E5%85%A5%E5%88%86%E6%9E%90/" title="CVE-2023-26319 小米路由器命令注入分析">
+                        <span class="hidden-mobile">CVE-2023-26319 小米路由器命令注入分析</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

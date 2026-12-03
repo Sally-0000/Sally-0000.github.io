@@ -1,0 +1,1152 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/images/head.png">
+  <link rel="icon" href="/images/head.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="John Doe">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="PE（Portable Executable）是 Windows 可执行文件、DLL、驱动和 UEFI 程序的基础格式。分析加壳、导入表、TLS 回调、重定位和内存映像时，都需要回到 PE 结构本身。 本文按文件布局、头部、节表、数据目录和加载流程梳理 PE 的主要结构，并补充 VA、RVA、File Offset 之间的转换方法。 1. PE 概述PE（Portable Executable）是">
+<meta property="og:type" content="article">
+<meta property="og:title" content="PE 文件结构详解">
+<meta property="og:url" content="http://example.com/2026/11/03/PE%20%E6%96%87%E4%BB%B6%E7%BB%93%E6%9E%84%E8%AF%A6%E8%A7%A3/index.html">
+<meta property="og:site_name" content="Sally的blog">
+<meta property="og:description" content="PE（Portable Executable）是 Windows 可执行文件、DLL、驱动和 UEFI 程序的基础格式。分析加壳、导入表、TLS 回调、重定位和内存映像时，都需要回到 PE 结构本身。 本文按文件布局、头部、节表、数据目录和加载流程梳理 PE 的主要结构，并补充 VA、RVA、File Offset 之间的转换方法。 1. PE 概述PE（Portable Executable）是">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-03T11:13:46.000Z">
+<meta property="article:modified_time" content="2026-12-03T14:29:45.548Z">
+<meta property="article:author" content="John Doe">
+<meta property="article:tag" content="Windows">
+<meta property="article:tag" content="PE">
+<meta property="article:tag" content="Reverse Engineering">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+  
+  <title>PE 文件结构详解 - Sally的blog</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"example.com","root":"/","version":"1.9.8","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 7.3.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>Sally&#39;s Blog</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/links/" target="_self">
+                <i class="iconfont icon-link-fill"></i>
+                <span>友链</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="PE 文件结构详解"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-11-03 19:13" pubdate>
+          2026年11月3日 晚上
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          3.1k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          27 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">PE 文件结构详解</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <p>PE（Portable Executable）是 Windows 可执行文件、DLL、驱动和 UEFI 程序的基础格式。分析加壳、导入表、TLS 回调、重定位和内存映像时，都需要回到 PE 结构本身。</p>
+<p>本文按文件布局、头部、节表、数据目录和加载流程梳理 PE 的主要结构，并补充 VA、RVA、File Offset 之间的转换方法。</p>
+<h2 id="1-PE-概述"><a href="#1-PE-概述" class="headerlink" title="1. PE 概述"></a>1. PE 概述</h2><p>PE（Portable Executable）是 Windows 平台的可执行文件格式，用于 EXE、DLL、SYS（驱动）、OCX、CPL 等文件。它基于 COFF 格式发展而来，保留了 DOS 兼容性。</p>
+<p>PE 文件类型：</p>
+<table>
+<thead>
+<tr>
+<th>扩展名</th>
+<th>类型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>.exe</code></td>
+<td>IMAGE_FILE_EXECUTABLE_IMAGE</td>
+<td>可执行文件</td>
+</tr>
+<tr>
+<td><code>.dll</code></td>
+<td>IMAGE_FILE_DLL</td>
+<td>动态链接库</td>
+</tr>
+<tr>
+<td><code>.sys</code></td>
+<td>IMAGE_FILE_EXECUTABLE_IMAGE</td>
+<td>驱动程序（内核模式）</td>
+</tr>
+<tr>
+<td><code>.efi</code></td>
+<td>IMAGE_FILE_EXECUTABLE_IMAGE</td>
+<td>UEFI 固件程序</td>
+</tr>
+</tbody></table>
+<h2 id="2-文件整体布局"><a href="#2-文件整体布局" class="headerlink" title="2. 文件整体布局"></a>2. 文件整体布局</h2><figure class="highlight lasso"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><code class="hljs lasso">┌──────────────────────────────┐  偏移 <span class="hljs-number">0x00</span><br>│        DOS <span class="hljs-keyword">Header</span>            │  <span class="hljs-number">64</span> 字节（MZ 签名）<br>├──────────────────────────────┤<br>│        DOS Stub              │  <span class="hljs-string">&quot;This program cannot be run</span><br><span class="hljs-string">│                              │   in DOS mode&quot;</span><br>├──────────────────────────────┤  e_lfanew 指向此处<br>│      PE Signature            │  <span class="hljs-number">4</span> 字节 <span class="hljs-string">&quot;PE\0\0&quot;</span> (<span class="hljs-number">50</span> <span class="hljs-number">45</span> <span class="hljs-number">00</span> <span class="hljs-number">00</span>)<br>├──────────────────────────────┤<br>│      COFF <span class="hljs-keyword">Header</span>             │  <span class="hljs-number">20</span> 字节<br>├──────────────────────────────┤<br>│      Optional <span class="hljs-keyword">Header</span>         │  <span class="hljs-number">240</span> 字节（PE32+）或 <span class="hljs-number">224</span> 字节（PE32）<br>│  ├── Standard Fields         │<br>│  └── Windows<span class="hljs-params">-Specific</span> Fields │<br>├──────────────────────────────┤<br>│   <span class="hljs-built_in">Data</span> Directories           │  <span class="hljs-number">16</span> 个条目（<span class="hljs-number">128</span> 字节）<br>├──────────────────────────────┤<br>│   Section Table              │  每个 Section <span class="hljs-number">40</span> 字节<br>├──────────────────────────────┤<br>│                              │<br>│   .text   (代码)             │<br>│   .rdata  (只读数据)         │<br>│   .<span class="hljs-built_in">data</span>   (可读写数据)       │<br>│   .rsrc   (资源)             │<br>│   .reloc  (重定位)           │<br>│   <span class="hljs-params">...</span>                        │<br>│                              │<br>└──────────────────────────────┘<br></code></pre></td></tr></table></figure>
+
+<h2 id="3-DOS-Header-与-DOS-Stub"><a href="#3-DOS-Header-与-DOS-Stub" class="headerlink" title="3. DOS Header 与 DOS Stub"></a>3. DOS Header 与 DOS Stub</h2><p>DOS Header 是 PE 文件的历史遗留，前 2 字节固定为 <code>MZ</code>（Mark Zbikowski，DOS 开发者的名字缩写）。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><code class="hljs c"><span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">IMAGE_DOS_HEADER</span> &#123;</span> <span class="hljs-comment">// DOS .EXE header</span><br>  WORD e_magic;                    <span class="hljs-comment">// Magic number（MZ 签名）</span><br>  WORD e_cblp;                     <span class="hljs-comment">// Bytes on last page of file 最后一页的字节数</span><br>  WORD e_cp;                       <span class="hljs-comment">// Pages in file 文件页数</span><br>  WORD e_crlc;                     <span class="hljs-comment">// Relocations 重定位</span><br>  WORD e_cparhdr;                  <span class="hljs-comment">// Size of header in paragraphs 段落标题的大小</span><br>  WORD e_minalloc;                 <span class="hljs-comment">// Minimum extra paragraphs needed 所需的最少额外段落</span><br>  WORD e_maxalloc;                 <span class="hljs-comment">// Maximum extra paragraphs needed 所需的最大额外段落</span><br>  WORD e_ss;                       <span class="hljs-comment">// Initial (relative) SS value 初始(相对) SS 值</span><br>  WORD e_sp;                       <span class="hljs-comment">// Initial SP value 初始 SP 值</span><br>  WORD e_csum;                     <span class="hljs-comment">// Checksum 校验和</span><br>  WORD e_ip;                       <span class="hljs-comment">// Initial IP value 初始 IP 值</span><br>  WORD e_cs;                       <span class="hljs-comment">// Initial (relative) CS value 初始(相对) CS 值</span><br>  WORD e_lfarlc;                   <span class="hljs-comment">// File address of relocation table 重定位表的文件地址</span><br>  WORD e_ovno;                     <span class="hljs-comment">// Overlay number 覆盖数</span><br>  WORD e_res[<span class="hljs-number">4</span>];                   <span class="hljs-comment">// Reserved words 保留字</span><br>  WORD e_oemid;                    <span class="hljs-comment">// OEM identifier (for e_oeminfo) OEM 标识符(用于 e_oeminfo)</span><br>  WORD e_oeminfo;                  <span class="hljs-comment">// OEM information; e_oemid specific OEM 信息；e_oemid 特定</span><br>  WORD e_res2[<span class="hljs-number">10</span>];                 <span class="hljs-comment">// Reserved words 保留字</span><br>  LONG e_lfanew;                   <span class="hljs-comment">// File address of new exe header PE 文件解析时用它找到 PE 头的位置</span><br>&#125; IMAGE_DOS_HEADER,*PIMAGE_DOS_HEADER; <span class="hljs-comment">// 结构体大小 64 字节</span><br></code></pre></td></tr></table></figure>
+
+<p><code>e_lfanew</code>（位于偏移 0x3C）是整个 DOS Header 中唯一还被使用的字段，它指向 PE Signature 的位置。</p>
+<p>DOS Stub 紧跟在 DOS Header 后面，默认会输出 “This program cannot be run in DOS mode.”。它的大小不固定，实际分析中可以忽略。</p>
+<h2 id="4-PE-Signature-与-COFF-Header"><a href="#4-PE-Signature-与-COFF-Header" class="headerlink" title="4. PE Signature 与 COFF Header"></a>4. PE Signature 与 COFF Header</h2><p>PE Signature 是 4 字节的标识 <code>50 45 00 00</code>（”PE\0\0”），用于验证这是一个合法的 PE 文件。</p>
+<p>COFF Header 紧跟在 PE Signature 后面：</p>
+<figure class="highlight elm"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs elm">typedef struct _IMAGE_FILE_HEADER &#123;<br>    <span class="hljs-type">WORD</span>  <span class="hljs-type">Machine</span>;              // 架构：<span class="hljs-type">IMAGE_FILE_MACHINE_I386(0x14c)</span>,<br>                                // <span class="hljs-type">IMAGE_FILE_MACHINE_AMD64(0x8664)</span><br>    <span class="hljs-type">WORD</span>  <span class="hljs-type">NumberOfSections</span>;     // <span class="hljs-type">Section</span> 数量<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">TimeDateStamp</span>;        // 编译时间戳<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">PointerToSymbolTable</span>; // 符号表偏移（调试用）<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">NumberOfSymbols</span>;      // 符号数量<br>    <span class="hljs-type">WORD</span>  <span class="hljs-type">SizeOfOptionalHeader</span>; // <span class="hljs-type">Optional</span> <span class="hljs-type">Header</span> 大小<br>    <span class="hljs-type">WORD</span>  <span class="hljs-type">Characteristics</span>;      // 文件属性标志<br>&#125; <span class="hljs-type">IMAGE_FILE_HEADER</span>;<br></code></pre></td></tr></table></figure>
+
+<p><strong>Characteristics 标志：</strong></p>
+<table>
+<thead>
+<tr>
+<th>标志</th>
+<th>值</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>IMAGE_FILE_EXECUTABLE_IMAGE</td>
+<td>0x0002</td>
+<td>可执行文件</td>
+</tr>
+<tr>
+<td>IMAGE_FILE_DLL</td>
+<td>0x2000</td>
+<td>DLL 文件</td>
+</tr>
+<tr>
+<td>IMAGE_FILE_SYSTEM</td>
+<td>0x1000</td>
+<td>系统文件（驱动）</td>
+</tr>
+<tr>
+<td>IMAGE_FILE_LARGE_ADDRESS_AWARE</td>
+<td>0x0020</td>
+<td>支持大于 2GB 地址空间</td>
+</tr>
+<tr>
+<td>IMAGE_FILE_32BIT_MACHINE</td>
+<td>0x0100</td>
+<td>32 位机器</td>
+</tr>
+<tr>
+<td>IMAGE_FILE_DEBUG_STRIPPED</td>
+<td>0x0200</td>
+<td>调试信息已移除</td>
+</tr>
+</tbody></table>
+<h2 id="5-Optional-Header"><a href="#5-Optional-Header" class="headerlink" title="5. Optional Header"></a>5. Optional Header</h2><p>虽然叫 “Optional”，但对于可执行文件来说是<strong>必须的</strong>。它包含加载器所需的关键信息。</p>
+<figure class="highlight elm"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br></pre></td><td class="code"><pre><code class="hljs elm">// <span class="hljs-number">32</span>位结构<br>typedef struct _IMAGE_OPTIONAL_HEADER &#123;<br>    // 标准字段<br>    <span class="hljs-type">WORD</span>    <span class="hljs-type">Magic</span>;                     // 0x10B = <span class="hljs-type">PE32</span>, 0x20B = <span class="hljs-type">PE32</span>+<br>    <span class="hljs-type">BYTE</span>    <span class="hljs-type">MajorLinkerVersion</span>;        // 链接器主版本<br>    <span class="hljs-type">BYTE</span>    <span class="hljs-type">MinorLinkerVersion</span>;        // 链接器次版本<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">SizeOfCode</span>;               // 代码段总大小<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">SizeOfInitializedData</span>;    // 已初始化数据大小<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">SizeOfUninitializedData</span>;  // 未初始化数据大小<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">AddressOfEntryPoint</span>;      // 入口点<span class="hljs-type">RVA</span> ← 最重要！<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">BaseOfCode</span>;              // 代码段起始<span class="hljs-type">RVA</span><br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">BaseOfData</span>;             // 数据段起始<span class="hljs-type">RVA</span>（<span class="hljs-type">PE32</span>+无此字段）<br>    <br>    // <span class="hljs-type">Windows</span>特有字段<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">ImageBase</span>;               // 首选加载基址<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">SectionAlignment</span>;        // 内存对齐（通常0x1000）<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">FileAlignment</span>;          // 文件对齐（通常0x200）<br>    <span class="hljs-type">WORD</span>    <span class="hljs-type">MajorOperatingSystemVersion</span>;  // 操作系统主版本<br>    <span class="hljs-type">WORD</span>    <span class="hljs-type">MinorOperatingSystemVersion</span>;  // 操作系统次版本<br>    <span class="hljs-type">WORD</span>    <span class="hljs-type">MajorImageVersion</span>;      // 映像主版本<br>    <span class="hljs-type">WORD</span>    <span class="hljs-type">MinorImageVersion</span>;      // 映像次版本<br>    <span class="hljs-type">WORD</span>    <span class="hljs-type">MajorSubsystemVersion</span>;  // 子系统主版本<br>    <span class="hljs-type">WORD</span>    <span class="hljs-type">MinorSubsystemVersion</span>;  // 子系统次版本<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">Win32VersionValue</span>;      // 保留<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">SizeOfImage</span>;           // 内存中映像总大小<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">SizeOfHeaders</span>;         // 头部总大小<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">CheckSum</span>;             // 校验和<br>    <span class="hljs-type">WORD</span>    <span class="hljs-type">Subsystem</span>;            // 子系统类型<br>    <span class="hljs-type">WORD</span>    <span class="hljs-type">DllCharacteristics</span>;   // <span class="hljs-type">DLL</span>特性<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">SizeOfStackReserve</span>;   // 栈保留大小<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">SizeOfStackCommit</span>;    // 栈提交大小<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">SizeOfHeapReserve</span>;    // 堆保留大小<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">SizeOfHeapCommit</span>;     // 堆提交大小<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">LoaderFlags</span>;         // 加载器标志<br>    <span class="hljs-type">DWORD</span>   <span class="hljs-type">NumberOfRvaAndSizes</span>; // 数据目录数量<br>    <span class="hljs-type">IMAGE_DATA_DIRECTORY</span> <span class="hljs-type">DataDirectory</span>[16]; // 数据目录表<br>&#125; <span class="hljs-type">IMAGE_OPTIONAL_HEADER32</span>, *<span class="hljs-type">PIMAGE_OPTIONAL_HEADER32</span>;<br><br>// <span class="hljs-number">64</span>位区别<br><span class="hljs-number">1.</span> <span class="hljs-type">Magic</span> = <span class="hljs-number">0x20B</span><br><span class="hljs-number">2.</span> <span class="hljs-type">ImageBase</span> 是 <span class="hljs-type">ULONGLONG</span> (<span class="hljs-number">8</span>字节)<br><span class="hljs-number">3.</span> 没有 <span class="hljs-type">BaseOfData</span> 字段<br><span class="hljs-number">4.</span> 其他字段大小从<span class="hljs-number">32</span>位扩展为<span class="hljs-number">64</span>位<br><br></code></pre></td></tr></table></figure>
+
+<p><strong>关键字段：</strong></p>
+<ul>
+<li><code>AddressOfEntryPoint</code>：入口点的 RVA（相对虚拟地址），程序从这里开始执行</li>
+<li><code>ImageBase</code>：PE 文件的首选加载基址。64 位 EXE 通常是 <code>0x140000000</code>，DLL 通常是 <code>0x180000000</code></li>
+<li><code>SectionAlignment</code>：内存中节的对齐粒度</li>
+<li><code>FileAlignment</code>：文件中节的对齐粒度</li>
+<li><code>Subsystem</code>：<code>IMAGE_SUBSYSTEM_WINDOWS_CUI(3)</code> &#x3D; 控制台程序，<code>IMAGE_SUBSYSTEM_WINDOWS_GUI(2)</code> &#x3D; 窗口程序</li>
+</ul>
+<p><strong>Data Directories（16 个）：</strong></p>
+<table>
+<thead>
+<tr>
+<th>索引</th>
+<th>名称</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>Export Directory</td>
+<td>导出函数表  &#x2F;&#x2F;rva</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Import Directory</td>
+<td>导入函数表  &#x2F;&#x2F;rva</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Resource Directory</td>
+<td>资源表（图标、对话框等）</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Exception Directory</td>
+<td>异常处理表（x64 结构化异常）</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Security Directory</td>
+<td>数字签名</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Base Relocation Table</td>
+<td>基址重定位表</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Debug Directory</td>
+<td>调试信息</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Architecture</td>
+<td>保留</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Global Ptr</td>
+<td>全局指针（RISC）</td>
+</tr>
+<tr>
+<td>9</td>
+<td>TLS Directory</td>
+<td>线程局部存储</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Load Config Directory</td>
+<td>加载配置（SEH、CFG、GFID）</td>
+</tr>
+<tr>
+<td>11</td>
+<td>Bound Import</td>
+<td>绑定导入</td>
+</tr>
+<tr>
+<td>12</td>
+<td>IAT</td>
+<td>导入地址表</td>
+</tr>
+<tr>
+<td>13</td>
+<td>Delay Import Descriptor</td>
+<td>延迟导入</td>
+</tr>
+<tr>
+<td>14</td>
+<td>CLR Runtime Header</td>
+<td>.NET 元数据</td>
+</tr>
+<tr>
+<td>15</td>
+<td>Reserved</td>
+<td>保留</td>
+</tr>
+</tbody></table>
+<h2 id="6-Section-Table（节表）"><a href="#6-Section-Table（节表）" class="headerlink" title="6. Section Table（节表）"></a>6. Section Table（节表）</h2><p>Section Table 紧跟在 Optional Header 后面，每个条目 40 字节，描述一个节的属性。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><code class="hljs c"><span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">IMAGE_SECTION_HEADER</span> &#123;</span><br>    BYTE    Name[IMAGE_SIZEOF_SHORT_NAME];  <span class="hljs-comment">// 8字节节区名</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span> &#123;</span><br>        DWORD   PhysicalAddress;            <span class="hljs-comment">// 物理地址</span><br>        DWORD   VirtualSize;               <span class="hljs-comment">// 内存中实际大小</span><br>    &#125; Misc;<br>    DWORD   VirtualAddress;                <span class="hljs-comment">// 内存中RVA</span><br>    DWORD   SizeOfRawData;                <span class="hljs-comment">// 文件中大小</span><br>    DWORD   PointerToRawData;             <span class="hljs-comment">// 文件中偏移</span><br>    DWORD   PointerToRelocations;         <span class="hljs-comment">// 重定位偏移</span><br>    DWORD   PointerToLinenumbers;         <span class="hljs-comment">// 行号偏移</span><br>    WORD    NumberOfRelocations;          <span class="hljs-comment">// 重定位项数</span><br>    WORD    NumberOfLinenumbers;          <span class="hljs-comment">// 行号项数</span><br>    DWORD   Characteristics;             <span class="hljs-comment">// 节区属性</span><br>&#125; IMAGE_SECTION_HEADER, *PIMAGE_SECTION_HEADER;<br><br><span class="hljs-meta">#<span class="hljs-keyword">define</span> IMAGE_SIZEOF_SHORT_NAME 8</span><br><br></code></pre></td></tr></table></figure>
+
+<p><strong>常见节及其作用：</strong></p>
+<table>
+<thead>
+<tr>
+<th>节名</th>
+<th>内容</th>
+<th>属性</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>.text</code></td>
+<td>机器代码</td>
+<td>可执行、可读</td>
+</tr>
+<tr>
+<td><code>.rdata</code></td>
+<td>只读数据（常量、导入表、导出表）</td>
+<td>可读</td>
+</tr>
+<tr>
+<td><code>.data</code></td>
+<td>已初始化的全局变量</td>
+<td>可读、可写</td>
+</tr>
+<tr>
+<td><code>.bss</code></td>
+<td>未初始化的全局变量</td>
+<td>可读、可写</td>
+</tr>
+<tr>
+<td><code>.rsrc</code></td>
+<td>资源（图标、菜单、版本信息）</td>
+<td>可读</td>
+</tr>
+<tr>
+<td><code>.reloc</code></td>
+<td>基址重定位信息</td>
+<td>可读</td>
+</tr>
+<tr>
+<td><code>.edata</code></td>
+<td>导出表</td>
+<td>可读</td>
+</tr>
+<tr>
+<td><code>.idata</code></td>
+<td>导入表</td>
+<td>可读</td>
+</tr>
+<tr>
+<td><code>.tls</code></td>
+<td>线程局部存储</td>
+<td>可读、可写</td>
+</tr>
+<tr>
+<td><code>.debug</code></td>
+<td>调试信息</td>
+<td>可读</td>
+</tr>
+<tr>
+<td><code>.pdata</code></td>
+<td>异常处理信息（x64）</td>
+<td>可读</td>
+</tr>
+<tr>
+<td><code>.gfids</code></td>
+<td>Control Flow Guard 表</td>
+<td>可读</td>
+</tr>
+</tbody></table>
+<p><strong>Characteristics 标志：</strong></p>
+<table>
+<thead>
+<tr>
+<th>标志</th>
+<th>值</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>IMAGE_SCN_CNT_CODE</td>
+<td>0x00000020</td>
+<td>包含代码</td>
+</tr>
+<tr>
+<td>IMAGE_SCN_CNT_INITIALIZED_DATA</td>
+<td>0x00000040</td>
+<td>包含已初始化数据</td>
+</tr>
+<tr>
+<td>IMAGE_SCN_CNT_UNINITIALIZED_DATA</td>
+<td>0x00000080</td>
+<td>包含未初始化数据</td>
+</tr>
+<tr>
+<td>IMAGE_SCN_MEM_EXECUTE</td>
+<td>0x20000000</td>
+<td>可执行</td>
+</tr>
+<tr>
+<td>IMAGE_SCN_MEM_READ</td>
+<td>0x40000000</td>
+<td>可读</td>
+</tr>
+<tr>
+<td>IMAGE_SCN_MEM_WRITE</td>
+<td>0x80000000</td>
+<td>可写</td>
+</tr>
+</tbody></table>
+<p>TIP</p>
+<p>PE 中没有像 ELF 那样的 “段（Segment）” 概念。PE 的 Section 直接对应 ELF 的 Section。PE 的加载由 Windows PE Loader 直接按 Section Table 映射，不需要 Program Header Table 那样的中间层。</p>
+<h2 id="7-核心数据目录"><a href="#7-核心数据目录" class="headerlink" title="7. 核心数据目录"></a>7. 核心数据目录</h2><h3 id="导入表与-IAT"><a href="#导入表与-IAT" class="headerlink" title="导入表与 IAT"></a>导入表与 IAT</h3><p>导入表是 PE 最重要的数据结构之一，定义了程序依赖哪些外部 DLL 和函数。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><code class="hljs c"><span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">IMAGE_IMPORT_DESCRIPTOR</span> &#123;</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span> &#123;</span><br>        DWORD   Characteristics;      <span class="hljs-comment">// 0 表示结束</span><br>        DWORD   OriginalFirstThunk;   <span class="hljs-comment">// INT (Import Name Table) RVA</span><br>    &#125;;<br>    DWORD   TimeDateStamp;           <span class="hljs-comment">// 时间戳，0表示未绑定</span><br>    DWORD   ForwarderChain;          <span class="hljs-comment">// 转发链索引</span><br>    DWORD   Name;                   <span class="hljs-comment">// DLL名称字符串RVA</span><br>    DWORD   FirstThunk;            <span class="hljs-comment">// IAT (Import Address Table) RVA</span><br>&#125; IMAGE_IMPORT_DESCRIPTOR, *PIMAGE_IMPORT_DESCRIPTOR;<br><br></code></pre></td></tr></table></figure>
+
+<p><strong>INT vs IAT：</strong></p>
+<ul>
+<li><strong>INT（Import Name Table）</strong>：存储函数名&#x2F;序号的查找表，加载后不修改</li>
+<li><strong>IAT（Import Address Table）</strong>：存储实际函数地址的表，加载器填充真实地址</li>
+</ul>
+<p>加载前 INT 和 IAT 的内容相同，加载后 IAT 被填充为实际地址。</p>
+<figure class="highlight scss"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs scss">加载前：<br>INT<span class="hljs-selector-attr">[0]</span> → <span class="hljs-built_in">IMAGE_IMPORT_BY_NAME</span>(&quot;MessageBoxA&quot;)<br>IAT<span class="hljs-selector-attr">[0]</span> → <span class="hljs-built_in">IMAGE_IMPORT_BY_NAME</span>(&quot;MessageBoxA&quot;)  <span class="hljs-comment">// 相同</span><br><br>加载后：<br>INT<span class="hljs-selector-attr">[0]</span> → <span class="hljs-built_in">IMAGE_IMPORT_BY_NAME</span>(&quot;MessageBoxA&quot;)   <span class="hljs-comment">// 不变</span><br>IAT<span class="hljs-selector-attr">[0]</span> → <span class="hljs-number">0</span>x00007FFA12345678                    <span class="hljs-comment">// MessageBoxA 的真实地址</span><br></code></pre></td></tr></table></figure>
+
+<p>每个函数的查找方式：<br>INT</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs c"><span class="hljs-comment">// IMAGE_IMPORT_BY_NAME   INT</span><br><span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">IMAGE_IMPORT_BY_NAME</span> &#123;</span><br>    WORD  Hint;     <span class="hljs-comment">// 导出表中的猜测索引（加速查找）</span><br>    BYTE  Name[];   <span class="hljs-comment">// 函数名字符串</span><br>&#125; IMAGE_IMPORT_BY_NAME;<br></code></pre></td></tr></table></figure>
+<p>IAT</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs c"><span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">IMAGE_THUNK_DATA64</span> &#123;</span><br>    <span class="hljs-class"><span class="hljs-keyword">union</span> &#123;</span><br>        ULONGLONG ForwarderString;<br>        ULONGLONG Function;<br>        ULONGLONG Ordinal;<br>        ULONGLONG AddressOfData;<br>    &#125; u1;<br>&#125; IMAGE_THUNK_DATA64;<br></code></pre></td></tr></table></figure>
+
+<h3 id="导出表"><a href="#导出表" class="headerlink" title="导出表"></a>导出表</h3><p>导出表定义了 DLL 向外暴露的函数，供其他程序调用。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs c"><span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">IMAGE_EXPORT_DIRECTORY</span> &#123;</span><br>    DWORD   Characteristics;        <span class="hljs-comment">// 未使用，通常为0</span><br>    DWORD   TimeDateStamp;          <span class="hljs-comment">// 创建时间戳</span><br>    WORD    MajorVersion;          <span class="hljs-comment">// 主版本号</span><br>    WORD    MinorVersion;          <span class="hljs-comment">// 次版本号</span><br>    DWORD   Name;                 <span class="hljs-comment">// 模块名称RVA</span><br>    DWORD   Base;                <span class="hljs-comment">// 起始序号基数</span><br>    DWORD   NumberOfFunctions;   <span class="hljs-comment">// 导出函数总数</span><br>    DWORD   NumberOfNames;       <span class="hljs-comment">// 导出名称数量</span><br>    DWORD   AddressOfFunctions;  <span class="hljs-comment">// 函数地址表RVA (DWORD数组)</span><br>    DWORD   AddressOfNames;      <span class="hljs-comment">// 函数名称表RVA (DWORD数组)</span><br>    DWORD   AddressOfNameOrdinals; <span class="hljs-comment">// 序号表RVA (WORD数组)</span><br>&#125; IMAGE_EXPORT_DIRECTORY, *PIMAGE_EXPORT_DIRECTORY;<br><br></code></pre></td></tr></table></figure>
+
+<p>查找导出函数的流程：</p>
+<ol>
+<li>按名称：在 AddressOfNames 中二分查找函数名 → 得到索引 → 在 AddressOfNameOrdinals 中查序号 → 在 AddressOfFunctions 中取地址</li>
+<li>按序号：序号 - Base &#x3D; AddressOfFunctions 的索引 → 直接取地址</li>
+</ol>
+<h3 id="重定位表"><a href="#重定位表" class="headerlink" title="重定位表"></a>重定位表</h3><p>当 PE 无法加载到首选基址（ImageBase）时，需要修正所有绝对地址引用。重定位表就是做这个的。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs c"><span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> _<span class="hljs-title">IMAGE_BASE_RELOCATION</span> &#123;</span><br>    DWORD   VirtualAddress;  <span class="hljs-comment">// 重定位块起始RVA</span><br>    DWORD   SizeOfBlock;    <span class="hljs-comment">// 块总大小（包括本结构）</span><br>    <span class="hljs-comment">// WORD    TypeOffset[1]; // 重定位项数组</span><br>&#125; IMAGE_BASE_RELOCATION, *PIMAGE_BASE_RELOCATION;<br><br><span class="hljs-comment">// 重定位项（16位）</span><br><span class="hljs-comment">// 高4位: 重定位类型</span><br><span class="hljs-comment">// 低12位: 相对于 VirtualAddress 的偏移</span><br><span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> &#123;</span><br>    WORD Offset : <span class="hljs-number">12</span>;   <span class="hljs-comment">// 12位偏移</span><br>    WORD Type : <span class="hljs-number">4</span>;      <span class="hljs-comment">// 4位类型</span><br>&#125; IMAGE_RELOCATION_ENTRY, *PIMAGE_RELOCATION_ENTRY;<br><br></code></pre></td></tr></table></figure>
+
+<p>重定位的计算：真实基址 - 首选基址 &#x3D; Delta。将 Delta 加到每个需要重定位的地址上。</p>
+<p>WARN</p>
+<p>EXE 文件通常有固定的 ImageBase（如 <code>0x140000000</code>），ASLR 开启时基址会随机化。DLL 的 ImageBase 只是建议值，ASLR 下会被随机分配到其他地址，所以 DLL 必须包含重定位表。</p>
+<h2 id="8-加载与执行流程"><a href="#8-加载与执行流程" class="headerlink" title="8. 加载与执行流程"></a>8. 加载与执行流程</h2><figure class="highlight mathematica"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br></pre></td><td class="code"><pre><code class="hljs mathematica"><span class="hljs-number">1.</span> 用户双击 <span class="hljs-variable">EXE</span> 或调用 <span class="hljs-variable">CreateProcess</span><br>        │<br><span class="hljs-number">2.</span> <span class="hljs-variable">Windows</span> <span class="hljs-variable">PE</span> <span class="hljs-variable">Loader</span> <span class="hljs-punctuation">(</span><span class="hljs-variable">NtCreateSection</span> <span class="hljs-operator">+</span> <span class="hljs-variable">NtMapViewOfSection</span><span class="hljs-punctuation">)</span><br>   ├── 验证 <span class="hljs-variable">MZ</span> 签名 → <span class="hljs-variable">PE</span> 签名<br>   ├── 检查 <span class="hljs-variable">Machine</span> 类型（<span class="hljs-variable">x86</span><span class="hljs-operator">/</span><span class="hljs-variable">x64</span>）<br>   ├── 检查 <span class="hljs-variable">Subsystem</span>（<span class="hljs-variable">GUI</span><span class="hljs-operator">/</span><span class="hljs-variable">CUI</span>）<br>   ├── 映射文件到内存（按 <span class="hljs-variable">Section</span> <span class="hljs-built_in">Table</span>）<br>   │   ├── <span class="hljs-operator">.</span><span class="hljs-variable">text</span>  → 可读可执行<br>   │   ├── <span class="hljs-operator">.</span><span class="hljs-variable">rdata</span> → 只读<br>   │   ├── <span class="hljs-operator">.</span><span class="hljs-variable">data</span>  → 可读可写<br>   │   └── <span class="hljs-operator">.</span><span class="hljs-variable">rsrc</span>  → 只读<br>   ├── 加载依赖的 <span class="hljs-variable">DLL</span><br>   │   ├── 读取 <span class="hljs-built_in">Import</span> <span class="hljs-built_in">Directory</span><br>   │   ├── 递归加载每个 <span class="hljs-variable">DLL</span><br>   │   └── 填充 <span class="hljs-variable">IAT</span>（<span class="hljs-built_in">Import</span> <span class="hljs-variable">Address</span> <span class="hljs-built_in">Table</span>）<br>   ├── 应用重定位（如果基址不对）<br>   ├── 设置 <span class="hljs-variable">TLS</span> 回调<br>   ├── 设置安全 <span class="hljs-variable">cookie</span>（<span class="hljs-operator">/</span><span class="hljs-variable">GS</span> 保护）<br>   ├── 执行 <span class="hljs-variable">DLL</span> 的 <span class="hljs-variable">DllMain</span>（<span class="hljs-type">DLL_PROCESS</span><span class="hljs-type">_ATTACH</span>）<br>   └── 跳转到 <span class="hljs-variable">AddressOfEntryPoint</span><br>        │<br><span class="hljs-number">3.</span> <span class="hljs-variable">CRT</span> 入口（<span class="hljs-variable">mainCRTStartup</span> <span class="hljs-operator">/</span> <span class="hljs-variable">wmainCRTStartup</span>）<br>   ├── 初始化堆<br>   ├── 初始化 <span class="hljs-built_in">C</span> 运行时<br>   ├── 获取命令行参数<br>   └── 调用 <span class="hljs-variable">main</span><span class="hljs-punctuation">(</span><span class="hljs-punctuation">)</span> <span class="hljs-operator">/</span> <span class="hljs-variable">wmain</span><span class="hljs-punctuation">(</span><span class="hljs-punctuation">)</span><br>        │<br><span class="hljs-number">4.</span> 程序正常运行<br></code></pre></td></tr></table></figure>
+
+<p><strong>DLL 加载顺序：</strong></p>
+<ol>
+<li>应用程序所在目录</li>
+<li>系统目录（System32）</li>
+<li>16 位系统目录（System）</li>
+<li>Windows 目录</li>
+<li>当前目录</li>
+<li>PATH 环境变量中的目录</li>
+</ol>
+<h2 id="9-地址转换：VA-RVA-File-Offset"><a href="#9-地址转换：VA-RVA-File-Offset" class="headerlink" title="9. 地址转换：VA &#x2F; RVA &#x2F; File Offset"></a>9. 地址转换：VA &#x2F; RVA &#x2F; File Offset</h2><p>这是 PE 分析中最基础也是最常用的转换，请务必掌握。</p>
+<p>当 FileAlignment 与 SectionAlignment 不同时，磁盘映像和内存映像不同，因此必须在<strong>每个区块内部</strong>进行转换。</p>
+<figure class="highlight coq"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs coq">RVA = VA - ImageBase<br>VA  = ImageBase + RVA<br><br><span class="hljs-keyword">File</span> Offset = RVA - (<span class="hljs-keyword">Section</span>.VirtualAddress - <span class="hljs-keyword">Section</span>.PointerToRawData)<br>           = RVA - Delta<br><br>其中 Delta = VirtualAddress - PointerToRawData（每个区块不同）<br></code></pre></td></tr></table></figure>
+
+<p><strong>实例计算：</strong></p>
+<table>
+<thead>
+<tr>
+<th>区块</th>
+<th>VirtualAddress (RVA)</th>
+<th>PointerToRawData</th>
+<th>Delta</th>
+<th></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>.text</td>
+<td>0x1000</td>
+<td>0x400</td>
+<td>0xC00</td>
+<td></td>
+</tr>
+<tr>
+<td>.rdata</td>
+<td>0x2000</td>
+<td>0x600</td>
+<td>0x1A00</td>
+<td></td>
+</tr>
+<tr>
+<td>.data</td>
+<td>0x3000</td>
+<td>0x800</td>
+<td>0x2800</td>
+<td></td>
+</tr>
+</tbody></table>
+<figure class="highlight abnf"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><code class="hljs abnf">例 <span class="hljs-number">1</span>：VA <span class="hljs-operator">=</span> <span class="hljs-number">0</span>x00401112（属于 .text 块）<br>File Offset <span class="hljs-operator">=</span> <span class="hljs-number">0</span>x00401112 - <span class="hljs-number">0</span>x00400000 - <span class="hljs-number">0</span>xC00 <span class="hljs-operator">=</span> <span class="hljs-number">0</span>x512<br><br>例 <span class="hljs-number">2</span>：VA <span class="hljs-operator">=</span> <span class="hljs-number">0</span>x00402002（属于 .rdata 块）<br>File Offset <span class="hljs-operator">=</span> <span class="hljs-number">0</span>x00402002 - <span class="hljs-number">0</span>x00400000 - <span class="hljs-number">0</span>x1A00 <span class="hljs-operator">=</span> <span class="hljs-number">0</span>x602<br></code></pre></td></tr></table></figure>
+
+<p>实用工具</p>
+<p>使用 LordPE 等工具，单击 “RLC” 按钮打开地址转换器，输入 VA 即可自动计算。建议实际分析时用工具辅助。</p>
+<h2 id="10-资源的三层目录结构"><a href="#10-资源的三层目录结构" class="headerlink" title="10. 资源的三层目录结构"></a>10. 资源的三层目录结构</h2><p>资源用类似文件系统目录的方式保存，通常包含 <strong>3 层</strong>：</p>
+<figure class="highlight css"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs css">第<span class="hljs-number">1</span>层（资源类型）    第<span class="hljs-number">2</span>层（资源 ID）     第<span class="hljs-number">3</span>层（代码页）    资源数据<br><br><span class="hljs-selector-attr">[ICON (3)]</span> ───────── <span class="hljs-selector-attr">[ID=101]</span> ──────────── <span class="hljs-selector-attr">[英文]</span> ──────────&gt; 图标数据<br>                        ├───────────────── <span class="hljs-selector-attr">[中文]</span> ──────────&gt; 图标数据<span class="hljs-number">2</span><br>                        └───────────────── <span class="hljs-selector-attr">[日文]</span> ──────────&gt; 图标数据<span class="hljs-number">3</span><br><br><span class="hljs-selector-attr">[MENU (4)]</span> ──────────── <span class="hljs-selector-attr">[ID=200]</span> ──────────── <span class="hljs-selector-attr">[英文]</span> ──────────&gt; 菜单数据<br></code></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>资源类型</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>Cursor（光标）</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Bitmap（位图）</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Icon（图标）</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Menu（菜单）</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Dialog（对话框）</td>
+</tr>
+<tr>
+<td>6</td>
+<td>String（字符串表）</td>
+</tr>
+<tr>
+<td>14</td>
+<td>Version Info（版本信息）</td>
+</tr>
+</tbody></table>
+<p>核心结构：<code>IMAGE_RESOURCE_DIRECTORY</code>（目录节点）→ <code>IMAGE_RESOURCE_DIRECTORY_ENTRY</code>（目录条目）→ <code>IMAGE_RESOURCE_DATA_ENTRY</code>（数据入口）。资源名称字符串使用 <strong>Unicode 编码</strong>。资源是 PE 文件所有结构中最复杂的部分。</p>
+<h2 id="11-调试目录（Debug-Directory）"><a href="#11-调试目录（Debug-Directory）" class="headerlink" title="11. 调试目录（Debug Directory）"></a>11. 调试目录（Debug Directory）</h2><p>数据目录表 Index&#x3D;6 指向调试目录，由 IMAGE_DEBUG_DIRECTORY 结构数组组成：</p>
+<figure class="highlight elm"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs elm">typedef struct _IMAGE_DEBUG_DIRECTORY &#123;<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">Characteristics</span>;<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">TimeDateStamp</span>;<br>    <span class="hljs-type">WORD</span>  <span class="hljs-type">MajorVersion</span>;<br>    <span class="hljs-type">WORD</span>  <span class="hljs-type">MinorVersion</span>;<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">Type</span>;                 // 调试信息类型<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">SizeOfData</span>;           // 调试数据大小<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">AddressOfRawData</span>;     // 加载后的 <span class="hljs-type">RVA</span>（为 0 表示不被映射）<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">PointerToRawData</span>;     // 文件偏移<br>&#125; <span class="hljs-type">IMAGE_DEBUG_DIRECTORY</span>;<br></code></pre></td></tr></table></figure>
+
+<p>最常见的调试信息存储方式是 <strong>PDB 文件</strong>：</p>
+<ul>
+<li>Visual Studio 6.0：debug 头部以 “NB10” 标识开始</li>
+<li>Visual Studio .NET &amp; 后续版本：debug 头部以 “RSDS” 标识开始</li>
+</ul>
+<h2 id="12-其他-PE-结构"><a href="#12-其他-PE-结构" class="headerlink" title="12. 其他 PE 结构"></a>12. 其他 PE 结构</h2><h3 id="12-1-TLS-回调"><a href="#12-1-TLS-回调" class="headerlink" title="12.1 TLS 回调"></a>12.1 TLS 回调</h3><p>TLS（Thread Local Storage）回调函数在程序的 <strong>AddressOfEntryPoint 之前执行</strong>。数据目录 Index&#x3D;9 指向 <code>IMAGE_TLS_DIRECTORY</code>，其中 <code>AddressOfCallBacks</code> 是一个函数指针数组。程序退出时 TLS 回调还会再执行一次。</p>
+<figure class="highlight elm"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs elm">typedef struct _IMAGE_TLS_DIRECTORY32 &#123;<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">StartAddressOfRawData</span>;     // <span class="hljs-type">TLS</span> 数据起始（<span class="hljs-type">VA</span>，不是 <span class="hljs-type">RVA</span>!）<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">EndAddressOfRawData</span>;<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">AddressOfIndex</span>;            // <span class="hljs-type">TLS</span> 索引<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">AddressOfCallBacks</span>;        // 回调函数指针数组 ★<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">SizeOfZeroFill</span>;<br>    <span class="hljs-type">DWORD</span> <span class="hljs-type">Characteristics</span>;<br>&#125; <span class="hljs-type">IMAGE_TLS_DIRECTORY32</span>;<br></code></pre></td></tr></table></figure>
+
+<p>注意事项：</p>
+<ul>
+<li><code>IMAGE_TLS_DIRECTORY</code> 中的地址是 <strong>VA</strong>，不是 RVA。  </li>
+<li>该结构本身不在 <code>.tls</code> 区块中，而在 <code>.rdata</code> 区块中。  </li>
+<li>TLS 回调可在入口点之前执行代码，常被用于反调试和软件保护。</li>
+</ul>
+<h3 id="12-2-绑定输入（Bound-Import）"><a href="#12-2-绑定输入（Bound-Import）" class="headerlink" title="12.2 绑定输入（Bound Import）"></a>12.2 绑定输入（Bound Import）</h3><p>绑定输入是对输入表的一种优化：在安装程序时预先把 DLL 的真实地址计算好写入 IAT，以加快程序启动速度。Index&#x3D;11 指向绑定输入表。如果绑定成功但 DLL 版本不匹配，加载器会自动回退到正常导入流程。</p>
+<h3 id="12-3-延迟载入（Delay-Load-Import）"><a href="#12-3-延迟载入（Delay-Load-Import）" class="headerlink" title="12.3 延迟载入（Delay Load Import）"></a>12.3 延迟载入（Delay Load Import）</h3><p>延迟载入通过链接器和运行库加入额外代码实现——函数首次被调用时才加载 DLL。Index&#x3D;13 指向延迟载入描述符。</p>
+<h2 id="13-实用分析工具"><a href="#13-实用分析工具" class="headerlink" title="13. 实用分析工具"></a>13. 实用分析工具</h2><table>
+<thead>
+<tr>
+<th>工具</th>
+<th>功能</th>
+<th>命令&#x2F;用法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>PE-bear</td>
+<td>可视化 PE 结构分析</td>
+<td>GUI 工具，拖入文件即可</td>
+</tr>
+<tr>
+<td>PEiD</td>
+<td>PE 特征识别（加壳检测）</td>
+<td>GUI 工具</td>
+</tr>
+<tr>
+<td>CFF Explorer</td>
+<td>PE 编辑器</td>
+<td>GUI 工具，可修改 Header</td>
+</tr>
+<tr>
+<td>dumpbin</td>
+<td>MSVC 自带 PE 分析</td>
+<td><code>dumpbin /headers file.exe</code></td>
+</tr>
+<tr>
+<td>objdump</td>
+<td>MinGW 反汇编</td>
+<td><code>objdump -x file.exe</code></td>
+</tr>
+<tr>
+<td>Dependency Walker</td>
+<td>查看 DLL 依赖</td>
+<td>GUI 工具（已过时，推荐 dumpbin）</td>
+</tr>
+<tr>
+<td>x64dbg</td>
+<td>动态调试 PE</td>
+<td>拖入文件调试</td>
+</tr>
+<tr>
+<td>Scylla</td>
+<td>IAT 重建和 Dump</td>
+<td>x64dbg 插件或独立工具</td>
+</tr>
+</tbody></table>
+<figure class="highlight applescript"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs applescript"><span class="hljs-comment">### dumpbin 常用命令</span><br>dumpbin /headers <span class="hljs-built_in">file</span>.exe      <span class="hljs-comment"># 查看所有 Header</span><br>dumpbin /imports <span class="hljs-built_in">file</span>.exe      <span class="hljs-comment"># 查看导入表</span><br>dumpbin /exports <span class="hljs-built_in">file</span>.dll      <span class="hljs-comment"># 查看导出表</span><br>dumpbin /relocations <span class="hljs-built_in">file</span>.exe  <span class="hljs-comment"># 查看重定位表</span><br>dumpbin /sections <span class="hljs-built_in">file</span>.exe     <span class="hljs-comment"># 查看节表</span><br>dumpbin /disasm <span class="hljs-built_in">file</span>.exe       <span class="hljs-comment"># 反汇编代码段</span><br></code></pre></td></tr></table></figure>
+<h2 id="14-小结"><a href="#14-小结" class="headerlink" title="14. 小结"></a>14. 小结</h2><p>PE 结构分析的关键不只是记住字段偏移，而是理解文件布局与内存映像之间的差异。导入表、导出表、重定位、TLS 回调和资源目录都依赖 RVA 或 VA 计算；在静态分析与动态调试之间切换时，先确认当前地址属于文件偏移、RVA 还是 VA，可以避免大部分定位错误。</p>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/windows/" class="category-chain-item">windows</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Windows/" class="print-no-link">#Windows</a>
+      
+        <a href="/tags/PE/" class="print-no-link">#PE</a>
+      
+        <a href="/tags/Reverse-Engineering/" class="print-no-link">#Reverse Engineering</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>PE 文件结构详解</div>
+      <div>http://example.com/2026/11/03/PE 文件结构详解/</div>
+    </div>
+    <div class="license-meta">
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年11月3日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                      <a href="/2026/11/25/remove_shell.dll%20%E6%A0%B7%E6%9C%AC%E5%88%86%E6%9E%90/" title="具有 Hancitor 特征壳的 remove_shell.dll 样本分析">
+                        <i class="iconfont icon-arrowleft"></i>
+                        <span class="hidden-mobile">具有 Hancitor 特征壳的 remove_shell.dll 样本分析</span>
+                        <span class="visible-mobile">上一篇</span>
+                      </a>
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/10/28/%E7%8E%B0%E4%BB%A3%E8%BF%9B%E7%A8%8B%E6%B3%A8%E5%85%A5%E6%8A%80%E6%9C%AF%E6%80%BB%E7%BB%93/" title="现代进程注入技术总结">
+                        <span class="hidden-mobile">现代进程注入技术总结</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>
