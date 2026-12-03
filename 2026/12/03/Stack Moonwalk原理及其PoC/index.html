@@ -1,0 +1,787 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/images/head.png">
+  <link rel="icon" href="/images/head.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="John Doe">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="Stack Moonwalk 原理及其PoC在开始之前Stack Moonwalk 仅影响目标 API 执行期间的栈回溯结果：  在目标 API 执行期间，RSP 指向合成栈，栈回溯结果为 kernelbase 调用链。 目标返回后，restore_spoof 恢复真实 RSP&#x2F;RBP&#x2F;RBX，控制流返回 hide。 目标返回后，后续栈回溯将恢复到真实调用链。  因此，该方法主要影响在目标 API">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Stack Moonwalk 原理及其PoC">
+<meta property="og:url" content="http://example.com/2026/12/03/Stack%20Moonwalk%E5%8E%9F%E7%90%86%E5%8F%8A%E5%85%B6PoC/index.html">
+<meta property="og:site_name" content="Sally的blog">
+<meta property="og:description" content="Stack Moonwalk 原理及其PoC在开始之前Stack Moonwalk 仅影响目标 API 执行期间的栈回溯结果：  在目标 API 执行期间，RSP 指向合成栈，栈回溯结果为 kernelbase 调用链。 目标返回后，restore_spoof 恢复真实 RSP&#x2F;RBP&#x2F;RBX，控制流返回 hide。 目标返回后，后续栈回溯将恢复到真实调用链。  因此，该方法主要影响在目标 API">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="http://example.com/images/stack-moonwalk/proof-before.png">
+<meta property="og:image" content="http://example.com/images/stack-moonwalk/proof-after.png">
+<meta property="article:published_time" content="2026-12-03T14:08:35.000Z">
+<meta property="article:modified_time" content="2026-12-03T14:11:58.764Z">
+<meta property="article:author" content="John Doe">
+<meta property="article:tag" content="Stack Moonwalk">
+<meta property="article:tag" content="RtlVirtualUnwind">
+<meta property="article:tag" content="EDR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="http://example.com/images/stack-moonwalk/proof-before.png">
+  
+  
+  
+  <title>Stack Moonwalk 原理及其PoC - Sally的blog</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"example.com","root":"/","version":"1.9.8","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 7.3.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>Sally&#39;s Blog</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/links/" target="_self">
+                <i class="iconfont icon-link-fill"></i>
+                <span>友链</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="Stack Moonwalk 原理及其PoC"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-03 22:08" pubdate>
+          2026年12月3日 晚上
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          1.6k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          14 分钟
+        
+      </span>
+    
+
+    
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">Stack Moonwalk 原理及其PoC</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <h1 id="Stack-Moonwalk-原理及其PoC"><a href="#Stack-Moonwalk-原理及其PoC" class="headerlink" title="Stack Moonwalk 原理及其PoC"></a>Stack Moonwalk 原理及其PoC</h1><h2 id="在开始之前"><a href="#在开始之前" class="headerlink" title="在开始之前"></a>在开始之前</h2><p>Stack Moonwalk 仅影响目标 API 执行期间的栈回溯结果：</p>
+<ul>
+<li>在目标 API 执行期间，<code>RSP</code> 指向合成栈，栈回溯结果为 <code>kernelbase</code> 调用链。</li>
+<li>目标返回后，<code>restore_spoof</code> 恢复真实 <code>RSP/RBP/RBX</code>，控制流返回 <code>hide</code>。</li>
+<li>目标返回后，后续栈回溯将恢复到真实调用链。</li>
+</ul>
+<p>因此，该方法主要影响在目标 API 执行期间采集栈的观察者，例如断点调试器、ETW 栈采样或基于 <code>RtlVirtualUnwind</code> 的 EDR 检测。</p>
+<h2 id="栈回溯机制"><a href="#栈回溯机制" class="headerlink" title="栈回溯机制"></a>栈回溯机制</h2><p>x64 Windows 的栈回溯由 <code>RtlVirtualUnwind</code> 完成。该过程从一个当前 <code>CONTEXT</code> 开始，以当前 <code>RIP</code> 查找所属函数的 <code>RUNTIME_FUNCTION</code>，再依据 <code>UNWIND_INFO</code> 中的 unwind code 重建调用者上下文：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><code class="hljs c">CONTEXT ctx = &#123; .Rip = current_rip, .Rsp = current_rsp, ... &#125;;<br><br><span class="hljs-keyword">while</span> (<span class="hljs-number">1</span>) &#123;<br>    RUNTIME_FUNCTION *rf = RtlLookupFunctionEntry(ctx.Rip, ...);<br><br>    <span class="hljs-keyword">if</span> (!rf) &#123;<br>        <span class="hljs-comment">/* 没有 .pdata 的 leaf function：返回地址就在 [RSP] */</span><br>        ctx.Rip = *(<span class="hljs-type">uint64_t</span> *)ctx.Rsp;<br>        ctx.Rsp += <span class="hljs-number">8</span>;<br>    &#125; <span class="hljs-keyword">else</span> &#123;<br>        <span class="hljs-comment">/* 根据当前 RIP 对应函数的 .pdata/.xdata 模拟 epilogue */</span><br>        RtlVirtualUnwind(..., rf, &amp;ctx, ...);<br>    &#125;<br><br>    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;caller: %p\n&quot;</span>, ctx.Rip);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<p>它有以下几个性质：</p>
+<ul>
+<li><code>RtlLookupFunctionEntry</code> 查的是当前 <code>RIP</code> 所属函数的 unwind 信息。</li>
+<li><code>RtlVirtualUnwind</code> 使用当前 <code>RSP</code> 和 unwind code，推算出调用者的 <code>RIP</code>、<code>RSP</code> 以及被保存的非易失寄存器。</li>
+<li>该过程不执行 <code>ret</code> 指令，而是按 unwind code 反向应用函数序言产生的栈变化。</li>
+<li>该过程通常不验证当前返回地址是否由某条 <code>call</code> 指令压入。</li>
+</ul>
+<p>因此，栈回溯结果由当前寄存器上下文、栈内存和 unwind 元数据共同决定。<code>RtlVirtualUnwind</code> 不要求这些状态必须由真实 <code>call</code>&#x2F;<code>ret</code> 序列产生；只要状态满足对应函数的 unwind 规则，就会继续重建调用者。</p>
+<h2 id="Desync"><a href="#Desync" class="headerlink" title="Desync"></a>Desync</h2><p> <strong>Desync</strong>是Stack Moonwalk 的核心设计，使 CPU 的实际控制流与栈回溯器重建的调用链不一致。那这要怎么实现呢？</p>
+<p>举个例子，比如</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><code class="hljs assembly">#函数a:<br>push    rbp<br>mov     rbp, rsp<br>sub     rsp, 40h<br>......       <br>call fucnction_b<br>......       #2<br>add     rsp, 40h<br>pop     rbp<br>retn<br><br><br>#函数b:<br>push    rbp<br>mov     rbp, rsp<br>sub     rsp, 20h<br>....<br>jmp [rbx]   #rbx=function_c<br>....<br>add     rsp, 20h<br>pop     rbp<br>retn<br></code></pre></td></tr></table></figure>
+
+<p>按照回溯器的原理，从</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs c">UNWIND_INFO_HDR &lt;<span class="hljs-number">1</span>, <span class="hljs-number">0</span>, <span class="hljs-number">8</span>, <span class="hljs-number">3</span>, <span class="hljs-number">5</span>, <span class="hljs-number">0</span>&gt;<br>UNWIND_CODE &lt;<span class="hljs-number">8</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>&gt;<br>UNWIND_CODE &lt;<span class="hljs-number">4</span>, <span class="hljs-number">3</span>, <span class="hljs-number">0</span>&gt;<br>UNWIND_CODE &lt;<span class="hljs-number">1</span>, <span class="hljs-number">0</span>, <span class="hljs-number">5</span>&gt;<br></code></pre></td></tr></table></figure>
+
+<p>中恢复出unwind code，也就是</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><code class="hljs assembly">add     rsp, 20h<br>pop     rbp<br>retn<br></code></pre></td></tr></table></figure>
+
+<p>这个时候它回溯出的执行流就是</p>
+<pre><code class=" mermaid">flowchart LR
+    A[A] --&gt;B[B] --&gt; C[#2]
+</code></pre>
+
+<p>但是实际上cpu的执行流是</p>
+<pre><code class=" mermaid">flowchart LR
+    A[A] --&gt;B[B] --&gt; JMP[JMP]--&gt;C[C]
+</code></pre>
+
+<p>于是我们就做到了</p>
+<pre><code class=" mermaid">flowchart LR
+    A[A]--&gt;B
+    B[B] --&gt;|RtlVirtualUnwind| D[#2]
+    B --&gt;|CPU| C[C]
+</code></pre>
+
+<p>为了做到栈伪造，我们还需要一些别的东西</p>
+<h2 id="合成帧的-unwind-元数据来源"><a href="#合成帧的-unwind-元数据来源" class="headerlink" title="合成帧的 unwind 元数据来源"></a>合成帧的 unwind 元数据来源</h2><blockquote>
+<p>以下gadget均来自kernelbase.dll&#x2F;kernel32.dll</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>角色</th>
+<th>选择条件</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>AddRsp</code> 帧</td>
+<td>函数内有 <code>add rsp, offset; ret</code>，且该函数 frame size 为 <code>offset</code>；PoC里选择了0x38</td>
+<td>为 CPU 提供至 <code>jmp [rbx]</code> 的返回路径；为 unwinder 提供 <code>offset</code> 的 frame 推进规则</td>
+</tr>
+<tr>
+<td><code>JmpRbx</code> 帧</td>
+<td>函数内有 <code>jmp qword ptr [rbx]</code></td>
+<td>为 CPU 提供至 <code>restore_spoof</code> 的跳转路径；为 unwinder 提供至 <code>SecondFrame</code> 的返回地址槽</td>
+</tr>
+<tr>
+<td><code>SecondFrame</code></td>
+<td>函数包含 <code>UWOP_PUSH_NONVOL RBP</code>（prolog中有push rbp）</td>
+<td>提供保存 <code>RBP</code> 的栈槽及 <code>PUSH_NONVOL RBP</code> 的 unwind 规则</td>
+</tr>
+<tr>
+<td><code>FirstFrame</code></td>
+<td>函数包含 <code>UWOP_SET_FPREG</code>（prolog中有mov rbp, rsp），帧寄存器为 <code>RBP</code></td>
+<td>通过 <code>RBP</code> 和 <code>SET_FPREG</code> 规则将虚拟 <code>RSP</code> 恢复至 <code>H</code></td>
+</tr>
+</tbody></table>
+<p>选择时通常在函数 prolog 之后取随机偏移，作为合成帧的调用点以逃避EDR的检测；合成调用点要位于函数 prolog 之后，且不能落在不支持的 unwind code 覆盖区。</p>
+<blockquote>
+<p><code>RtlLookupFunctionEntry</code> 查的是当前 <code>RIP</code> 所属函数的 unwind 信息。</p>
+</blockquote>
+<h2 id="合成栈布局"><a href="#合成栈布局" class="headerlink" title="合成栈布局"></a>合成栈布局</h2><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><code class="hljs text">低地址<br>S8 = target entry RSP              [add_gadget]<br>S7                                 ...<br>S6                                 [jmp_gadget]<br>S5                                 ...<br>S4                                 [second_frame_base + second_rand]<br>S3                                 ... [S3 + rbp_offset] = H - first_size<br>S2                                 [first_frame_base + first_rand]<br>S1                                 [restore_spoof]        ; 仅 CPU 路径使用，不参与 unwind 链<br>H                                  [BaseThreadInitThunk + 0x14]<br>高地址<br></code></pre></td></tr></table></figure>
+
+<p>这里在实际执行的时候，rsp在执行<code>add_gadget</code>要指向<code>jmp_gadget</code></p>
+<p>然后<code>RtlVirtualUnwind</code>得到的就是</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs text">target_function --&gt; add_gadget所在函数 --&gt; jmp_gadget所在函数<br></code></pre></td></tr></table></figure>
+
+<p><code>RtlVirtualUnwind</code>再往下解析<code> jmp_gadget所在函数</code>得到的rsp就是S4所在的位置，所以要在s4布置一个指向<code>second_frame函数</code>内部的指针，然后因为<code>second_frame</code>的unwind_code有<code>pop rbp</code>，就能结合<code>first_frame</code>的unwind_code<code>mov rbp,rsp</code>把rsp控回到<code>[BaseThreadInitThunk + 0x14]</code>，所以这里<code>second_frame</code>的rbp要填<code>H-first_size</code>，这个first_size就是<code>H和first_frame</code>之间的偏移</p>
+<blockquote>
+<p>这里别忘了把<code>second_frame</code>的返回地址修改成<code>first_frame_base + first_rand</code>，不然不能从second_frame解析到first_frame</p>
+</blockquote>
+<p>最后，把rbx改成指向restore_spoof的栈地址，整个布置就完成了</p>
+<blockquote>
+<p>H的值可以由前面的<code>(uint64_t)__builtin_frame_address(0) + 8;</code>完成</p>
+</blockquote>
+<p>最后执行完目标函数别忘了把rsp，rbp，rbx恢复回去</p>
+<pre><code class=" mermaid">flowchart LR
+    A[target]
+
+    A --&gt;|CPU| B[&quot;add rsp, 0x38; ret&quot;]
+    B --&gt; C[&quot;jmp qword ptr [rbx]&quot;]
+    C --&gt; D[restore_spoof]
+    D --&gt; E[真实调用者]
+
+    A --&gt;|回溯器| F[AddRsp 所在帧]
+    F --&gt; G[JmpRbx 所在帧]
+    G --&gt; H[SecondFrame]
+    H --&gt; I[FirstFrame]
+    I --&gt; J[BaseThreadInitThunk]
+    J --&gt; K[RtlUserThreadStart]
+</code></pre>
+
+<p>利用同样的原理，这样的frame可以叠很多个，PoC就以两个为例了</p>
+<p>PoC：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br></pre></td><td class="code"><pre><code class="hljs assembly">void *spoof_call(SPOOF_CONFIG *)<br>&#123;<br>    __asm__ volatile(<br>        &quot;.intel_syntax noprefix\n&quot;<br>        &quot;mov qword ptr [rip + g_saved_rsp], rsp\n&quot;<br>        &quot;mov qword ptr [rip + g_saved_rbp], rbp\n&quot;<br>        &quot;mov qword ptr [rip + g_saved_rbx], rbx\n&quot;//保存rsp，rbp，rbx<br>        &quot;sub rsp, qword ptr [rcx + 144]\n&quot; // CFG_ALIGN_PAD<br><br>        &quot;lea rax, [rip + restore_spoof]\n&quot;<br>        &quot;push rax\n&quot;<br>        &quot;lea rbx, [rsp]\n&quot; // 指向restore_spoof的栈指针赋值给rbx<br><br>        &quot;push qword ptr [rcx + 0]\n&quot; // CFG_FIRST_FP<br>        &quot;mov rax, qword ptr [rcx + 16]\n&quot; //CFG_FIRST_RAND<br>        &quot;add qword ptr [rsp], rax\n&quot; // [CFG_RAND+CFG_FIRST_FP]<br><br>        &quot;mov rax, qword ptr [rcx + 96]\n&quot; // CFG_REAL_STACK<br>        &quot;sub rax, qword ptr [rcx + 8]\n&quot;  // CFG_FIRST_SIZE    real_stack-first_size<br>        &quot;sub rsp, qword ptr [rcx + 32]\n&quot; // CFG_SECOND_SIZE  当前rsp-second_size，rsp位于第二帧的栈顶<br>        &quot;mov r10, qword ptr [rcx + 48]\n&quot; // CFG_RBP_OFFSET  <br>        &quot;mov qword ptr [rsp + r10], rax\n&quot; // [rsp-first_size]赋值给第二帧的rbp<br><br>        &quot;push qword ptr [rcx + 24]\n&quot; // CFG_SECOND_FP<br>        &quot;mov rax, qword ptr [rcx + 40]\n&quot;// CFG_SECOND_RAND<br>        &quot;add qword ptr [rsp], rax\n&quot;// [CFG_RAND+CFG_SECOND_FP]<br><br>        &quot;sub rsp, qword ptr [rcx + 64]\n&quot;//JMP_SIZE<br>        &quot;push qword ptr [rcx + 72]\n&quot;//CFG_JMP_REF，占位置<br>        &quot;sub rsp, qword ptr [rcx + 88]\n&quot;//rsp-ADD_SIZE<br>        &quot;mov r10, qword ptr [rcx + 56]\n&quot;//CFG_JMP_GADGET-&gt;R10<br>        &quot;mov r11, qword ptr [rcx + 88]\n&quot;//CFG_ADD_SIZE-&gt;R11<br>        &quot;mov qword ptr [rsp + r11], r10\n&quot;//[rsp+ADD_SIZE] = JMP_GADGET，也就是之前jmp_REF的位置<br>        &quot;push qword ptr [rcx + 80]\n&quot;//CFG_ADD_GADGET<br><br>        &quot;mov rax, qword ptr [rcx + 104]\n&quot;<br>        &quot;mov rdx, qword ptr [rcx + 120]\n&quot;<br>        &quot;mov r8,  qword ptr [rcx + 128]\n&quot;<br>        &quot;mov r9,  qword ptr [rcx + 136]\n&quot;<br>        &quot;mov rcx, qword ptr [rcx + 112]\n&quot;<br>        &quot;jmp rax\n&quot;//call target<br>        &quot;.att_syntax prefix\n&quot;);<br>&#125;<br></code></pre></td></tr></table></figure>
+
+<h2 id="局限性与检测方式"><a href="#局限性与检测方式" class="headerlink" title="局限性与检测方式"></a>局限性与检测方式</h2><p>该方法不能规避所有栈检测机制，其作用范围限于基于 <code>.pdata</code> 的软件栈回溯。以下机制可能发现异常：</p>
+<ul>
+<li>CET&#x2F;硬件影子栈：返回地址和真实调用历史不一致。</li>
+<li>LBR 等硬件分支记录：可记录真实 <code>call</code>&#x2F;<code>ret</code> 历史。</li>
+<li>检查返回地址是否位于某条 <code>call</code> 指令之后。（比如eclipse的检测，这个可以加强对frame约束来绕过）</li>
+<li>检查栈页、栈帧连续性、RBP 链和异常元数据的一致性。</li>
+<li>检测 gadget 地址、异常的函数入口和异常调用链。</li>
+</ul>
+<h2 id="执行效果"><a href="#执行效果" class="headerlink" title="执行效果"></a>执行效果</h2><p>这里以<code> VirtualAlloc</code>为例</p>
+<p>伪造前（0x10a9是call  VirtualAlloc）</p>
+<p><img src="/../images/stack-moonwalk/proof-before.png" srcset="/img/loading.gif" lazyload alt="伪造前"></p>
+<p>伪造后（0x109b是call  VirtualAlloc）</p>
+<p><img src="/../images/stack-moonwalk/proof-after.png" srcset="/img/loading.gif" lazyload alt="伪造后"></p>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/windows/" class="category-chain-item">windows</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/Stack-Moonwalk/" class="print-no-link">#Stack Moonwalk</a>
+      
+        <a href="/tags/RtlVirtualUnwind/" class="print-no-link">#RtlVirtualUnwind</a>
+      
+        <a href="/tags/EDR/" class="print-no-link">#EDR</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>Stack Moonwalk 原理及其PoC</div>
+      <div>http://example.com/2026/12/03/Stack Moonwalk原理及其PoC/</div>
+    </div>
+    <div class="license-meta">
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月3日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2025/08/27/%E6%A8%A1%E6%8B%9Fshadow_stack%E4%BF%9D%E6%8A%A4%EF%BC%88%E5%8F%AF%E7%BC%96%E8%AF%91%E9%80%89%E9%A1%B9%EF%BC%89/" title="模拟shadow_stack">
+                        <span class="hidden-mobile">模拟shadow_stack</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>
