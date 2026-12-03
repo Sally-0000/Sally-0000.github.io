@@ -19,15 +19,15 @@
   <meta name="author" content="John Doe">
   <meta name="keywords" content="">
   
-    <meta name="description" content="Havoc Demon 是 Havoc C2 的 Windows 端植入体，负责上线注册、任务接收、命令分发、结果回传以及部分终端操作。本文基于 Havoc 源码提交 c84f7755a8b1c0f737576bdd3a0e982a296012f1，按一次 Beacon 会话的生命周期梳理 Demon 的实现。 文中的 src&#x2F; 和 include&#x2F; 相对于 payloads&#x2F;Demon&#x2F;；以 t">
+    <meta name="description" content="1. 从程序入口到可用的 Demon 实例1.1 四种入口，共用一个生命周期   形态 源码中实际发生的调用 为什么有这个区别    EXE WinMain 直接调用 DemonMain(NULL, NULL) 普通程序入口已取得执行权   Service 服务入口表指向 SvcMain，由它调用 DemonMain 先满足 Windows 服务调度，再进入同一逻辑   常规 DLL DLL_PR">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Havoc Demon 源码阅读笔记">
 <meta property="og:url" content="http://example.com/2026/11/25/Havoc%20Demon%20%E6%BA%90%E7%A0%81%E9%98%85%E8%AF%BB%E7%AC%94%E8%AE%B0/index.html">
 <meta property="og:site_name" content="Sally的blog">
-<meta property="og:description" content="Havoc Demon 是 Havoc C2 的 Windows 端植入体，负责上线注册、任务接收、命令分发、结果回传以及部分终端操作。本文基于 Havoc 源码提交 c84f7755a8b1c0f737576bdd3a0e982a296012f1，按一次 Beacon 会话的生命周期梳理 Demon 的实现。 文中的 src&#x2F; 和 include&#x2F; 相对于 payloads&#x2F;Demon&#x2F;；以 t">
+<meta property="og:description" content="1. 从程序入口到可用的 Demon 实例1.1 四种入口，共用一个生命周期   形态 源码中实际发生的调用 为什么有这个区别    EXE WinMain 直接调用 DemonMain(NULL, NULL) 普通程序入口已取得执行权   Service 服务入口表指向 SvcMain，由它调用 DemonMain 先满足 Windows 服务调度，再进入同一逻辑   常规 DLL DLL_PR">
 <meta property="og:locale" content="zh_CN">
 <meta property="article:published_time" content="2026-11-25T13:47:20.000Z">
-<meta property="article:modified_time" content="2026-12-03T14:31:24.696Z">
+<meta property="article:modified_time" content="2026-12-03T14:44:55.550Z">
 <meta property="article:author" content="John Doe">
 <meta property="article:tag" content="Havoc">
 <meta property="article:tag" content="Demon">
@@ -239,7 +239,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          9.3k 字
+          9.2k 字
         
       </span>
     
@@ -250,7 +250,7 @@
         
         
         
-          78 分钟
+          77 分钟
         
       </span>
     
@@ -292,9 +292,7 @@
             
               <div class="markdown-body">
                 
-                <p>Havoc Demon 是 Havoc C2 的 Windows 端植入体，负责上线注册、任务接收、命令分发、结果回传以及部分终端操作。本文基于 Havoc 源码提交 <code>c84f7755a8b1c0f737576bdd3a0e982a296012f1</code>，按一次 Beacon 会话的生命周期梳理 Demon 的实现。</p>
-<p>文中的 <code>src/</code> 和 <code>include/</code> 相对于 <code>payloads/Demon/</code>；以 <code>teamserver/</code> 或 <code>payloads/</code> 开头的路径相对于仓库根目录。以下结论均来自源码静态分析，未执行样本。</p>
-<h2 id="1-从程序入口到可用的-Demon-实例"><a href="#1-从程序入口到可用的-Demon-实例" class="headerlink" title="1. 从程序入口到可用的 Demon 实例"></a>1. 从程序入口到可用的 Demon 实例</h2><h3 id="1-1-四种入口，共用一个生命周期"><a href="#1-1-四种入口，共用一个生命周期" class="headerlink" title="1.1 四种入口，共用一个生命周期"></a>1.1 四种入口，共用一个生命周期</h3><table>
+                <h2 id="1-从程序入口到可用的-Demon-实例"><a href="#1-从程序入口到可用的-Demon-实例" class="headerlink" title="1. 从程序入口到可用的 Demon 实例"></a>1. 从程序入口到可用的 Demon 实例</h2><h3 id="1-1-四种入口，共用一个生命周期"><a href="#1-1-四种入口，共用一个生命周期" class="headerlink" title="1.1 四种入口，共用一个生命周期"></a>1.1 四种入口，共用一个生命周期</h3><table>
 <thead>
 <tr>
 <th>形态</th>
@@ -871,9 +869,9 @@
                   <article class="post-prev col-6">
                     
                     
-                      <a href="/2026/12/03/Stack%20Moonwalk%E5%8E%9F%E7%90%86%E5%8F%8A%E5%85%B6PoC/" title="Stack Moonwalk 原理及其PoC">
+                      <a href="/2026/11/30/ImageHelper.exe%20%E9%9D%99%E6%80%81%E5%88%86%E6%9E%90%E6%8A%A5%E5%91%8A/" title="ImageHelper.exe 静态分析报告">
                         <i class="iconfont icon-arrowleft"></i>
-                        <span class="hidden-mobile">Stack Moonwalk 原理及其PoC</span>
+                        <span class="hidden-mobile">ImageHelper.exe 静态分析报告</span>
                         <span class="visible-mobile">上一篇</span>
                       </a>
                     
